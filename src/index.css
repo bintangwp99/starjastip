@@ -75,3 +75,14 @@
     display: none;
   }
 }
+
+/* Cetak invoice: kertas A4, latar putih */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  body {
+    background: #fff;
+  }
+}

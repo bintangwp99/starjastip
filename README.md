@@ -97,3 +97,18 @@ src/pages/admin/      halaman admin
 - Stok berkurang saat pesanan dibuat, dan **dikembalikan otomatis** jika admin mengubah status menjadi *Dibatalkan*.
 - Pesanan menyimpan snapshot harga (AED, kurs, fee, harga jual) — mengubah kurs/harga tidak mengubah pesanan lama.
 - Halaman "Pesanan Berhasil" menampilkan detail hanya untuk pesanan < 1 jam atau di tab browser yang sama yang membuat pesanan. Setelah itu pembeli memakai halaman Cek Pesanan.
+
+## Fitur Keamanan & Staf (jalankan berurutan di SQL Editor Supabase)
+
+| Urutan | File | Fungsi |
+|---|---|---|
+| 1 | `supabase/schema.sql` + `supabase/seed.sql` | Tabel, fungsi harga, produk awal |
+| 2 | `supabase/mfa-wajib.sql` | Wajib Google Authenticator (hanya untuk database lama; schema.sql terbaru sudah berisi ini) |
+| 3 | `supabase/staf-kasir.sql` | Peran **admin** & **kasir**, catat siapa yang konfirmasi pembayaran |
+| 4 | `supabase/wa-otomatis.sql` | (Opsional) WA otomatis via WhatsApp Cloud API |
+
+**Edge Functions** (Supabase → Edge Functions → Deploy a new function → Via Editor, matikan "Verify JWT"):
+- `kelola-staf` ← isi `supabase/functions/kelola-staf/index.ts` (wajib untuk menu **Staf**)
+- `kirim-wa` ← isi `supabase/functions/kirim-wa/index.ts` (opsional, WA otomatis)
+
+**Peran:** Admin = akses penuh. Kasir = hanya menu Pesanan: lihat detail, ubah status, konfirmasi pembayaran, cetak/kirim invoice.

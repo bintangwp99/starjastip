@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import StatusBadge from '../../components/StatusBadge';
 import { KotakError, Spinner } from '../../components/Umum';
 import { PRICING } from '../../config/pricing';
+import { useAuth } from '../../context/AuthContext';
 import { unduhCsv } from '../../lib/csv';
 import { formatRupiah } from '../../lib/harga';
 import { pesanError, supabase } from '../../lib/supabase';
@@ -36,6 +37,7 @@ function usePeringatanHarga() {
 }
 
 export default function DaftarPesanan() {
+  const { peran } = useAuth();
   const [pesanan, setPesanan] = useState<Pesanan[]>([]);
   const [memuat, setMemuat] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,9 +145,11 @@ export default function DaftarPesanan() {
           <button className="btn-halus" onClick={() => setKunci((k) => k + 1)}>
             ↻ Muat ulang
           </button>
-          <button className="btn-garis" onClick={exportCsv} disabled={hasil.length === 0}>
-            ⬇ Export CSV
-          </button>
+          {peran === 'admin' && (
+            <button className="btn-garis" onClick={exportCsv} disabled={hasil.length === 0}>
+              ⬇ Export CSV
+            </button>
+          )}
         </div>
       </div>
 

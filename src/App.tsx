@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
-import AdminGuard from './components/AdminGuard';
+import AdminGuard, { HanyaAdmin } from './components/AdminGuard';
 import AdminLayout from './components/AdminLayout';
 import Layout from './components/Layout';
-import { Kosong } from './components/Umum';
+import { Kosong, Spinner } from './components/Umum';
 import Beranda from './pages/Beranda';
 import CekPesanan from './pages/CekPesanan';
 import Checkout from './pages/Checkout';
@@ -11,12 +11,16 @@ import Katalog from './pages/Katalog';
 import Keranjang from './pages/Keranjang';
 import PesananBerhasil from './pages/PesananBerhasil';
 import Syarat from './pages/Syarat';
-import DaftarPesanan from './pages/admin/DaftarPesanan';
-import DaftarProduk from './pages/admin/DaftarProduk';
-import DetailPesanan from './pages/admin/DetailPesanan';
-import FormProduk from './pages/admin/FormProduk';
-import Login from './pages/admin/Login';
-import RekapBelanja from './pages/admin/RekapBelanja';
+
+// Halaman admin dimuat terpisah — pembeli tidak perlu mengunduh kodenya.
+const DaftarPesanan = lazy(() => import('./pages/admin/DaftarPesanan'));
+const DaftarProduk = lazy(() => import('./pages/admin/DaftarProduk'));
+const DetailPesanan = lazy(() => import('./pages/admin/DetailPesanan'));
+const FormProduk = lazy(() => import('./pages/admin/FormProduk'));
+const Invoice = lazy(() => import('./pages/admin/Invoice'));
+const KelolaStaf = lazy(() => import('./pages/admin/KelolaStaf'));
+const Login = lazy(() => import('./pages/admin/Login'));
+const RekapBelanja = lazy(() => import('./pages/admin/RekapBelanja'));
 
 function GulirKeAtas() {
   const { pathname } = useLocation();
@@ -42,6 +46,7 @@ export default function App() {
   return (
     <>
       <GulirKeAtas />
+      <Suspense fallback={<Spinner />}>
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<Beranda />} />
@@ -56,16 +61,24 @@ export default function App() {
 
         <Route path="/admin/login" element={<Login />} />
         <Route path="/admin" element={<AdminGuard />}>
+          {/* Invoice tanpa menu admin agar rapi saat dicetak */}
+          <Route path="pesanan/:id/invoice" element={<Invoice />} />
           <Route element={<AdminLayout />}>
+            {/* Admin & kasir */}
             <Route index element={<DaftarPesanan />} />
             <Route path="pesanan/:id" element={<DetailPesanan />} />
-            <Route path="rekap" element={<RekapBelanja />} />
-            <Route path="produk" element={<DaftarProduk />} />
-            <Route path="produk/baru" element={<FormProduk key="baru" />} />
-            <Route path="produk/:id" element={<FormProduk />} />
+            {/* Khusus admin */}
+            <Route element={<HanyaAdmin />}>
+              <Route path="rekap" element={<RekapBelanja />} />
+              <Route path="produk" element={<DaftarProduk />} />
+              <Route path="produk/baru" element={<FormProduk key="baru" />} />
+              <Route path="produk/:id" element={<FormProduk />} />
+              <Route path="staf" element={<KelolaStaf />} />
+            </Route>
           </Route>
         </Route>
       </Routes>
+      </Suspense>
     </>
   );
 }

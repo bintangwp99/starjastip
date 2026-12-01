@@ -3,15 +3,18 @@ import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/util';
 import { PeringatanEnv } from './Layout';
 
+// hanyaAdmin = tidak tampil untuk kasir
 const MENU = [
-  { ke: '/admin', teks: 'Pesanan', end: true },
-  { ke: '/admin/rekap', teks: 'Rekap Belanja', end: false },
-  { ke: '/admin/produk', teks: 'Produk', end: false },
+  { ke: '/admin', teks: 'Pesanan', end: true, hanyaAdmin: false },
+  { ke: '/admin/rekap', teks: 'Rekap Belanja', end: false, hanyaAdmin: true },
+  { ke: '/admin/produk', teks: 'Produk', end: false, hanyaAdmin: true },
+  { ke: '/admin/staf', teks: 'Staf', end: false, hanyaAdmin: true },
 ];
 
 export default function AdminLayout() {
-  const { session, keluar } = useAuth();
+  const { session, peran, nama, keluar } = useAuth();
   const nav = useNavigate();
+  const menu = MENU.filter((m) => peran === 'admin' || !m.hanyaAdmin);
 
   return (
     <div className="min-h-screen bg-krem">
@@ -21,11 +24,11 @@ export default function AdminLayout() {
           <Link to="/admin" className="font-judul text-lg font-bold">
             <span className="text-emas">★</span> STAR<span className="text-emas">JASTIP</span>{' '}
             <span className="ml-1 rounded-md bg-emas/20 px-2 py-0.5 font-sans text-xs font-semibold text-emas-terang">
-              Admin
+              {peran === 'kasir' ? 'Kasir' : 'Admin'}
             </span>
           </Link>
           <div className="flex items-center gap-3 text-sm">
-            <span className="hidden text-white/50 sm:inline">{session?.user.email}</span>
+            <span className="hidden text-white/50 sm:inline">{nama ?? session?.user.email}</span>
             <Link to="/" className="text-white/70 hover:text-emas-terang">
               Lihat toko ↗
             </Link>
@@ -41,7 +44,7 @@ export default function AdminLayout() {
           </div>
         </div>
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4">
-          {MENU.map((m) => (
+          {menu.map((m) => (
             <NavLink
               key={m.ke}
               to={m.ke}

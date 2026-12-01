@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { supabase, supabaseSiap } from '../lib/supabase';
+import type { Peran } from '../lib/types';
 
 /**
  * Tingkat keamanan sesi (Supabase MFA):
@@ -10,20 +11,39 @@ import { supabase, supabaseSiap } from '../lib/supabase';
  */
 export type Aal = 'aal1' | 'aal2';
 
+interface InfoStaf {
+  aal: Aal;
+  peran: Peran | null; // null = akun bukan staf
+  nama: string | null;
+}
+
 interface AuthValue {
   session: Session | null;
   aal: Aal | null;
+  peran: Peran | null;
+  nama: string | null;
   memuat: boolean;
   keluar: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
 
+async function muatInfo(userId: string): Promise<InfoStaf> {
+  const [{ data: a }, { data: s, error }] = await Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+    supabase.from('staf').select('peran, nama').eq('user_id', userId).maybeSingle(),
+  ]);
+  const aal = ((a?.currentLevel as Aal | undefined) ?? 'aal1') as Aal;
+  // Tabel staf belum dibuat (staf-kasir.sql belum dijalankan) → semua akun dianggap admin seperti sebelumnya.
+  if (error && /staf|does not exist|schema cache/i.test(error.message)) return { aal, peran: 'admin', nama: null };
+  return { aal, peran: (s?.peran as Peran | undefined) ?? null, nama: s?.nama ?? null };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [memuatSesi, setMemuatSesi] = useState(supabaseSiap);
   // null = belum diperiksa untuk sesi ini
-  const [aal, setAal] = useState<Aal | null>(null);
+  const [info, setInfo] = useState<InfoStaf | null>(null);
 
   useEffect(() => {
     if (!supabaseSiap) return;
@@ -35,32 +55,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  // Periksa ulang tingkat keamanan setiap sesi berubah
+  // Periksa ulang tingkat keamanan & peran setiap sesi berubah
   // (login, verifikasi Google Authenticator, refresh token).
+  const userId = session?.user.id;
+  const token = session?.access_token;
   useEffect(() => {
-    if (!session) {
-      setAal(null);
+    if (!userId) {
+      setInfo(null);
       return;
     }
     let batal = false;
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(({ data }) => {
-      if (!batal) setAal((data?.currentLevel as Aal | undefined) ?? 'aal1');
+    muatInfo(userId).then((i) => {
+      if (!batal) setInfo(i);
     });
     return () => {
       batal = true;
     };
-  }, [session]);
+  }, [userId, token]);
 
   const keluar = async () => {
     await supabase.auth.signOut();
     setSession(null);
-    setAal(null);
+    setInfo(null);
   };
 
-  // Masih memuat jika sesi belum dibaca, atau sudah login tapi tingkat keamanan belum diketahui.
-  const memuat = memuatSesi || (!!session && aal === null);
+  // Masih memuat jika sesi belum dibaca, atau sudah login tapi info keamanan belum diketahui.
+  const memuat = memuatSesi || (!!session && info === null);
 
-  return <AuthContext.Provider value={{ session, aal, memuat, keluar }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider
+      value={{ session, aal: info?.aal ?? null, peran: info?.peran ?? null, nama: info?.nama ?? null, memuat, keluar }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

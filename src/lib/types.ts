@@ -74,8 +74,21 @@ export interface Pesanan {
   total: number;
   dibuat_pada: string;
   diperbarui_pada: string;
+  dikonfirmasi_oleh?: string | null;
+  dikonfirmasi_pada?: string | null;
   pemesan: Pemesan;
   item_pesanan?: ItemPesanan[];
+}
+
+/** admin = akses penuh; kasir = hanya pesanan (ubah status & konfirmasi bayar). */
+export type Peran = 'admin' | 'kasir';
+
+export interface Staf {
+  user_id: string;
+  nama: string;
+  email: string;
+  peran: Peran;
+  dibuat_pada: string;
 }
 
 export interface RingkasanPesanan {

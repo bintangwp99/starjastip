@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import Modal from '../../components/Modal';
 import StatusBadge from '../../components/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
 import { KotakError, Spinner } from '../../components/Umum';
 import { NAMA_TOKO } from '../../config/toko';
 import { useToast } from '../../context/ToastContext';
@@ -27,6 +29,9 @@ export default function DetailPesanan() {
   const [status, setStatus] = useState<StatusPesanan>('menunggu_pembayaran');
   const [catatanAdmin, setCatatanAdmin] = useState('');
   const [menyimpan, setMenyimpan] = useState(false);
+  const [konfirmasi, setKonfirmasi] = useState(false);
+  const { peran } = useAuth();
+  const adalahAdmin = peran === 'admin';
 
   useEffect(() => {
     supabase
@@ -47,19 +52,37 @@ export default function DetailPesanan() {
       });
   }, [id]);
 
-  async function simpan() {
+  /** Muat ulang kolom yang bisa berubah setelah disimpan. */
+  async function segarkan(id: string) {
+    const { data } = await supabase.from('pesanan').select('*').eq('id', id).single();
+    if (data) setP((lama) => (lama ? { ...lama, ...(data as Partial<Pesanan>) } : lama));
+  }
+
+  async function simpan(statusBaru: StatusPesanan = status) {
     if (!p) return;
     setMenyimpan(true);
-    const { data, error } = await supabase
-      .from('pesanan')
-      .update({ status, catatan_admin: catatanAdmin.trim() || null })
-      .eq('id', p.id)
-      .select('status, catatan_admin, diperbarui_pada')
-      .single();
+    // Status lewat fungsi database (admin & kasir) — mencatat siapa yang konfirmasi pembayaran.
+    if (statusBaru !== p.status) {
+      const { error } = await supabase.rpc('ubah_status_pesanan', { p_id: p.id, p_status: statusBaru });
+      if (error) {
+        setMenyimpan(false);
+        return toast(pesanError(error), 'error');
+      }
+    }
+    // Catatan admin hanya bisa diubah admin.
+    const catatanBaru = catatanAdmin.trim() || null;
+    if (adalahAdmin && catatanBaru !== (p.catatan_admin ?? null)) {
+      const { error } = await supabase.from('pesanan').update({ catatan_admin: catatanBaru }).eq('id', p.id);
+      if (error) {
+        setMenyimpan(false);
+        return toast(pesanError(error), 'error');
+      }
+    }
+    await segarkan(p.id);
+    setStatus(statusBaru);
     setMenyimpan(false);
-    if (error) return toast(pesanError(error), 'error');
-    setP({ ...p, ...data });
-    toast('Pesanan berhasil diperbarui');
+    setKonfirmasi(false);
+    toast(statusBaru === 'dibayar' && p.status === 'menunggu_pembayaran' ? 'Pembayaran dikonfirmasi ✅' : 'Pesanan berhasil diperbarui');
   }
 
   if (memuat) return <Spinner />;
@@ -69,7 +92,8 @@ export default function DetailPesanan() {
   const pesanWa = `Halo ${p.pemesan.nama}, ini admin ${NAMA_TOKO} 👋\nTerkait pesanan *${p.kode}* (total ${formatRupiah(
     Number(p.total),
   )}), status saat ini: *${LABEL_STATUS[p.status]}*.`;
-  const berubah = status !== p.status || (catatanAdmin.trim() || null) !== (p.catatan_admin ?? null);
+  const berubah =
+    status !== p.status || (adalahAdmin && (catatanAdmin.trim() || null) !== (p.catatan_admin ?? null));
 
   return (
     <div>
@@ -163,8 +187,30 @@ export default function DetailPesanan() {
           </section>
         </div>
 
-        <aside className="kartu h-fit space-y-4 p-5">
-          <h2 className="text-lg font-bold">Kelola Pesanan</h2>
+        <aside className="h-fit space-y-4">
+          {p.status === 'menunggu_pembayaran' && (
+            <div className="kartu space-y-3 border-l-4 border-emas p-5">
+              <h2 className="text-lg font-bold">Konfirmasi Pembayaran</h2>
+              <p className="text-sm text-gray-600">
+                Cek bukti QRIS dari pembeli. Pastikan nominal masuk <b className="text-navy">{formatRupiah(Number(p.total))}</b>.
+              </p>
+              <button className="btn-emas w-full" onClick={() => setKonfirmasi(true)} disabled={menyimpan}>
+                ✅ Konfirmasi Pembayaran
+              </button>
+            </div>
+          )}
+          {p.dikonfirmasi_oleh && (
+            <p className="rounded-xl bg-green-50 p-3 text-sm text-green-800">
+              ✅ Pembayaran dikonfirmasi oleh <b>{p.dikonfirmasi_oleh}</b>
+              {p.dikonfirmasi_pada && <> · {formatTanggal(p.dikonfirmasi_pada)}</>}
+            </p>
+          )}
+          <Link to={`/admin/pesanan/${p.id}/invoice`} className="btn-garis w-full">
+            🧾 Cetak / Kirim Invoice
+          </Link>
+
+        <div className="kartu space-y-4 p-5">
+          <h2 className="text-lg font-bold">Ubah Status</h2>
           <div>
             <label className="label">Status</label>
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value as StatusPesanan)}>
@@ -178,21 +224,45 @@ export default function DetailPesanan() {
               <p className="mt-1 text-xs text-amber-700">Stok produk akan dikembalikan otomatis saat dibatalkan.</p>
             )}
           </div>
-          <div>
-            <label className="label">Catatan admin</label>
-            <textarea
-              className="input"
-              rows={4}
-              placeholder="Mis. sudah DP 50%, resi JNE..."
-              value={catatanAdmin}
-              onChange={(e) => setCatatanAdmin(e.target.value)}
-            />
-          </div>
-          <button className="btn-utama w-full" onClick={simpan} disabled={menyimpan || !berubah}>
+          {adalahAdmin ? (
+            <div>
+              <label className="label">Catatan admin</label>
+              <textarea
+                className="input"
+                rows={4}
+                placeholder="Mis. sudah DP 50%, resi JNE..."
+                value={catatanAdmin}
+                onChange={(e) => setCatatanAdmin(e.target.value)}
+              />
+            </div>
+          ) : (
+            p.catatan_admin && (
+              <div>
+                <p className="label">Catatan admin</p>
+                <p className="whitespace-pre-wrap rounded-xl bg-gray-50 p-3 text-sm">{p.catatan_admin}</p>
+              </div>
+            )
+          )}
+          <button className="btn-utama w-full" onClick={() => simpan()} disabled={menyimpan || !berubah}>
             {menyimpan ? 'Menyimpan...' : 'Simpan Perubahan'}
           </button>
+        </div>
         </aside>
       </div>
+
+      <Modal
+        buka={konfirmasi}
+        judul="Konfirmasi pembayaran?"
+        onTutup={() => setKonfirmasi(false)}
+        aksi={
+          <button className="btn-utama" onClick={() => simpan('dibayar')} disabled={menyimpan}>
+            {menyimpan ? 'Menyimpan...' : 'Ya, pembayaran sudah masuk'}
+          </button>
+        }
+      >
+        Pesanan <b className="font-mono">{p.kode}</b> atas nama <b>{p.pemesan.nama}</b> akan ditandai{' '}
+        <b>Dibayar</b>. Pastikan dana <b>{formatRupiah(Number(p.total))}</b> sudah masuk ke QRIS.
+      </Modal>
     </div>
   );
 }
