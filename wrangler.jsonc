@@ -1,0 +1,11 @@
+// Konfigurasi deploy Cloudflare Workers (static assets).
+// Website ini murni file statis hasil `npm run build` di folder dist.
+{
+  "name": "starjastip",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Semua alamat (mis. /katalog, /admin) diarahkan ke index.html agar React Router jalan.
+    "not_found_handling": "single-page-application"
+  }
+}
