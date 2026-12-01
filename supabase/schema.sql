@@ -104,23 +104,37 @@ alter table public.item_pesanan  enable row level security;
 alter table public.pengaturan    enable row level security;
 alter table public.batch         enable row level security;
 
+-- Admin = user login yang SUDAH verifikasi Google Authenticator (MFA TOTP, aal2).
+create or replace function public.admin_terverifikasi()
+returns boolean
+language sql
+stable
+as $$
+  select coalesce((auth.jwt() ->> 'aal') = 'aal2', false);
+$$;
+
 create policy "publik lihat batch" on public.batch
   for select to anon, authenticated using (true);
 create policy "admin kelola batch" on public.batch
-  for all to authenticated using (true) with check (true);
+  for all to authenticated using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
 
 -- Publik hanya boleh MELIHAT produk aktif & pengaturan harga
 create policy "publik lihat produk aktif" on public.produk
-  for select to anon, authenticated using (aktif = true or auth.role() = 'authenticated');
+  for select to anon, authenticated using (aktif = true or public.admin_terverifikasi());
 create policy "publik lihat pengaturan" on public.pengaturan
   for select to anon, authenticated using (true);
 
--- Admin (user yang login) boleh semua
-create policy "admin kelola produk"     on public.produk       for all to authenticated using (true) with check (true);
-create policy "admin kelola pengaturan" on public.pengaturan   for all to authenticated using (true) with check (true);
-create policy "admin kelola pemesan"    on public.pemesan      for all to authenticated using (true) with check (true);
-create policy "admin kelola pesanan"    on public.pesanan      for all to authenticated using (true) with check (true);
-create policy "admin kelola item"       on public.item_pesanan for all to authenticated using (true) with check (true);
+-- Admin (login + Google Authenticator) boleh semua
+create policy "admin kelola produk"     on public.produk       for all to authenticated
+  using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
+create policy "admin kelola pengaturan" on public.pengaturan   for all to authenticated
+  using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
+create policy "admin kelola pemesan"    on public.pemesan      for all to authenticated
+  using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
+create policy "admin kelola pesanan"    on public.pesanan      for all to authenticated
+  using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
+create policy "admin kelola item"       on public.item_pesanan for all to authenticated
+  using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
 
 -- Publik TIDAK punya akses langsung ke pemesan/pesanan/item_pesanan.
 -- Pembuatan pesanan & cek status hanya lewat fungsi di bawah.
@@ -409,8 +423,8 @@ on conflict (id) do nothing;
 create policy "publik lihat foto" on storage.objects
   for select to anon, authenticated using (bucket_id = 'produk');
 create policy "admin upload foto" on storage.objects
-  for insert to authenticated with check (bucket_id = 'produk');
+  for insert to authenticated with check (bucket_id = 'produk' and public.admin_terverifikasi());
 create policy "admin ubah foto" on storage.objects
-  for update to authenticated using (bucket_id = 'produk');
+  for update to authenticated using (bucket_id = 'produk' and public.admin_terverifikasi());
 create policy "admin hapus foto" on storage.objects
-  for delete to authenticated using (bucket_id = 'produk');
+  for delete to authenticated using (bucket_id = 'produk' and public.admin_terverifikasi());
