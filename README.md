@@ -1,0 +1,98 @@
+# ⭐ STARJASTIP — Jastip Oleh-Oleh Khas UAE
+
+Website pre-order jasa titip oleh-oleh dari Uni Emirat Arab. Dibangun dengan Vite + React + TypeScript + Tailwind CSS, database & login admin memakai Supabase, hosting di Cloudflare Pages / Netlify.
+
+## Fitur
+
+**Publik:** Beranda (hitung mundur PO), Katalog (filter & cari), Keranjang (tersimpan di browser), Checkout, Halaman pesanan berhasil + konfirmasi WhatsApp, Cek status pesanan, Syarat & Ketentuan.
+
+**Admin (`/admin`):** Login, daftar pesanan (cari, filter, ringkasan omzet per status, total berat bagasi), detail & ubah status, catatan admin, chat WA pembeli, export CSV, rekap belanja (daftar belanja di toko UAE), CRUD produk lengkap dengan upload foto.
+
+**Keamanan:** Harga **selalu dihitung ulang di database** (fungsi `buat_pesanan`); browser hanya mengirim id produk & jumlah. Data pemesan tidak bisa dibaca publik (Row Level Security).
+
+---
+
+## 1. Menjalankan di komputer sendiri
+
+Butuh **Node.js 18+** (unduh LTS di https://nodejs.org).
+
+```bash
+npm install
+cp .env.example .env    # Windows: copy .env.example .env  → lalu isi nilainya
+npm run dev             # buka http://localhost:5173
+npm test                # tes rumus harga
+npm run build           # cek sebelum deploy (hasil di folder dist/)
+```
+
+Tanpa `.env`, website tetap terbuka tapi menampilkan peringatan "Database belum terhubung".
+
+## 2. Setup Supabase (database + login admin + foto)
+
+1. Daftar di **supabase.com** → **New Project** → region **Singapore**.
+2. **SQL Editor** → tempel seluruh isi `supabase/schema.sql` → **Run**.
+   File ini sudah membuat tabel, RLS, fungsi, trigger, **bucket Storage `produk`** dan policy fotonya.
+3. **SQL Editor** → tempel `supabase/seed.sql` → **Run** (23 produk contoh).
+4. **Project Settings → API** → salin *Project URL* dan *anon public key* ke `.env`:
+   ```
+   VITE_SUPABASE_URL=https://xxxx.supabase.co
+   VITE_SUPABASE_ANON_KEY=eyJhbGciOi...
+   ```
+   ⚠️ Jangan pernah memakai `service_role` key di website.
+5. **Authentication → Users → Add user** → buat akun admin (email + password, centang *Auto Confirm*).
+6. **Authentication → Sign In / Providers** → matikan **Allow new users to sign up**. (Penting! Semua user yang login dianggap admin.)
+7. Cek **Storage**: bucket `produk` sudah ada dan bertanda *Public*. Jika langkah 2 gagal di bagian storage, buat manual (New bucket → `produk` → Public) lalu jalankan 4 policy `storage.objects` yang ada di akhir `schema.sql`.
+
+> ⚠️ Proyek Supabase gratis di-pause jika tidak ada aktivitas 7 hari. Buka dashboard dan klik **Restore** bila perlu.
+
+## 3. Deploy ke Cloudflare Pages (rekomendasi, boleh komersial)
+
+1. Upload proyek ke GitHub (repo boleh private). File `.env` **tidak** ikut ter-upload (sudah di `.gitignore`).
+2. **dash.cloudflare.com** → Workers & Pages → Create → Pages → Connect to Git → pilih repo.
+3. Build settings: Framework **Vite**, build command `npm run build`, output `dist`.
+4. **Environment variables**: `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY`.
+5. Deploy → tayang di `nama-proyek.pages.dev`. Setiap `git push` otomatis memperbarui website.
+
+File `public/_redirects` sudah disiapkan agar link seperti `/katalog` tidak 404 saat di-refresh.
+
+**Alternatif Netlify:** build `npm run build`, publish `dist`, isi env yang sama.
+Hindari Vercel Hobby & GitHub Pages (tidak untuk usaha jual-beli).
+
+## 4. Mengubah pengaturan
+
+| Yang diubah | Di mana |
+|---|---|
+| Kurs, fee jastip, pembulatan, biaya admin | `src/config/pricing.ts` **dan** tabel `pengaturan` di Supabase (harus sama!) — halaman admin menampilkan peringatan jika berbeda |
+| Nomor WA admin, info QRIS, tanggal tutup PO (tampilan) | `src/config/toko.ts` |
+| Gambar QRIS pembayaran | `public/qris.png` |
+| Tanggal tutup PO (yang benar-benar menolak pesanan) | tabel `batch` di Supabase |
+| Teks Syarat & Ketentuan | `src/pages/Syarat.tsx` |
+| Produk, harga AED, stok, foto | Halaman `/admin/produk` |
+
+**Batch PO baru:** tambah baris di tabel `batch` (nonaktifkan batch lama: `aktif = false`), lalu ubah `PO_TUTUP` & `PO_TUTUP_TEKS` di `src/config/toko.ts`.
+
+## 5. Checklist sebelum go-live
+
+- [ ] Kurs 5.008,44 sama di `pricing.ts` dan tabel `pengaturan`
+- [ ] Cek ulang harga AED semua produk & unggah foto sendiri
+- [ ] Isi nomor WA admin & rekening di `src/config/toko.ts`
+- [ ] Edit halaman Syarat & Ketentuan
+- [ ] Matikan sign-up publik di Supabase Auth
+- [ ] Coba 1 pesanan dari HP sampai muncul di halaman admin
+
+## Struktur
+
+```
+supabase/schema.sql   tabel, RLS, fungsi buat_pesanan / cek_status_pesanan / ringkasan_pesanan, trigger, storage
+supabase/seed.sql     produk contoh
+src/config/           pricing.ts (harga), toko.ts (data toko)
+src/lib/harga.ts      rumus harga (+ harga.test.ts)
+src/context/          keranjang, login admin, toast
+src/pages/            halaman publik
+src/pages/admin/      halaman admin
+```
+
+## Catatan perilaku
+
+- Stok berkurang saat pesanan dibuat, dan **dikembalikan otomatis** jika admin mengubah status menjadi *Dibatalkan*.
+- Pesanan menyimpan snapshot harga (AED, kurs, fee, harga jual) — mengubah kurs/harga tidak mengubah pesanan lama.
+- Halaman "Pesanan Berhasil" menampilkan detail hanya untuk pesanan < 1 jam atau di tab browser yang sama yang membuat pesanan. Setelah itu pembeli memakai halaman Cek Pesanan.
