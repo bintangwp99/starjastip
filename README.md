@@ -52,7 +52,8 @@ Tanpa `.env`, website tetap terbuka tapi menampilkan peringatan "Database belum 
 4. **Environment variables**: `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY`.
 5. Deploy → tayang di `nama-proyek.pages.dev`. Setiap `git push` otomatis memperbarui website.
 
-File `public/_redirects` sudah disiapkan agar link seperti `/katalog` tidak 404 saat di-refresh.
+File `wrangler.jsonc` (opsi `not_found_handling: "single-page-application"`) sudah disiapkan agar link seperti `/katalog` tidak 404 saat di-refresh di Cloudflare Workers.
+Jika pindah ke Netlify, buat file `public/_redirects` berisi `/* /index.html 200` (jangan dipakai di Cloudflare Workers — dianggap infinite loop).
 
 **Alternatif Netlify:** build `npm run build`, publish `dist`, isi env yang sama.
 Hindari Vercel Hobby & GitHub Pages (tidak untuk usaha jual-beli).
