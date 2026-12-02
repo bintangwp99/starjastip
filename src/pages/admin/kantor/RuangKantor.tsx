@@ -313,22 +313,6 @@ function Latar({ jam }: { jam: Date }) {
         />
       ))}
 
-      {/* label area */}
-      {(
-        [
-          [SOFA.x1 * 10 + 20, SOFA.y2 * 4.3 + 16, '🛋️ Sofa'],
-          [ICE.x * 10, ICE.y * 4.3 + 44, '🎲 Pojok Ice Breaking'],
-          [((BAR_KOPI.x1 + BAR_KOPI.x2) / 2) * 10, BAR_KOPI.y2 * 4.3 + 18, '☕ Bar Kopi'],
-        ] as const
-      ).map(([x, y, t]) => (
-        <g key={t}>
-          <rect x={x - t.length * 3.4} y={y - 11} width={t.length * 6.8} height="16" rx="8" fill="#fff" opacity=".92" />
-          <text x={x} y={y + 1} textAnchor="middle" fontSize="10" fontWeight="600" fill="#13235b">
-            {t}
-          </text>
-        </g>
-      ))}
-
       {/* tanaman */}
       {[
         [26, 425],
@@ -360,9 +344,15 @@ function KacaDepan({ r, label }: { r: Ruang; label: string }) {
           style={{ left: `${a}%`, width: `${b - a}%`, top: `${r.y2 - 14}%`, height: '14%', zIndex: r.y2 }}
         />
       ))}
+      {/* plang nama ruangan, menempel di panel kaca terlebar */}
       <span
-        className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-[0.6cqw] font-semibold text-navy shadow-sm"
-        style={{ left: `${(r.pintu[0] + r.pintu[1]) / 2}%`, top: `${r.y2 + 0.8}%`, zIndex: r.y2 + 1, fontSize: 'max(9px, 1cqw)' }}
+        className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-sm border-2 border-emas bg-navy px-[0.7cqw] py-[0.15cqw] font-bold uppercase tracking-wide text-emas shadow"
+        style={{
+          left: `${r.pintu[0] - kiri > kanan - r.pintu[1] ? (kiri + r.pintu[0]) / 2 : (r.pintu[1] + kanan) / 2}%`,
+          top: `${r.y2 - 9}%`,
+          zIndex: r.y2 + 1,
+          fontSize: 'max(8px, 0.95cqw)',
+        }}
       >
         {label}
       </span>
@@ -464,8 +454,8 @@ export default function RuangKantor({
         style={{ containerType: 'inline-size' }}
       >
         <Latar jam={jam} />
-        <KacaDepan r={RUANG_MANAJER} label="🧑‍💼 Ruang Manajer" />
-        <KacaDepan r={RUANG_MEETING} label="🤝 Ruang Meeting" />
+        <KacaDepan r={RUANG_MANAJER} label="Ruang Manajer" />
+        <KacaDepan r={RUANG_MEETING} label="Ruang Meeting" />
         <MejaManajer2D ikon={KARYAWAN_AI[0].ikon} aktif={aktif === 'Bima'} />
         <MejaSharing2D aktif={aktif} />
         <MejaMeeting2D />

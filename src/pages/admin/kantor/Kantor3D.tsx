@@ -491,6 +491,30 @@ function Kaca({ dari, ke }: { dari: [number, number]; ke: [number, number] }) {
   );
 }
 
+/** Plang nama ruangan (tekstur kanvas) yang ditempel di kaca. */
+function Plang({ teks, x, z }: { teks: string; x: number; z: number }) {
+  const tekstur = useTeksturKanvas(512, 120, (c) => {
+    c.fillStyle = '#13235b';
+    c.beginPath();
+    c.roundRect(4, 4, 504, 112, 14);
+    c.fill();
+    c.strokeStyle = '#d4af37';
+    c.lineWidth = 6;
+    c.stroke();
+    c.fillStyle = '#d4af37';
+    c.font = 'bold 50px Inter, "Segoe UI", sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(teks.toUpperCase(), 256, 64);
+  });
+  return (
+    <mesh position={[x, 1.95, z]}>
+      <planeGeometry args={[2.5, 0.59]} />
+      <meshBasicMaterial map={tekstur} toneMapped={false} />
+    </mesh>
+  );
+}
+
 /** Ruang berdinding kaca: dinding samping (ke tengah kantor) + dinding depan dengan pintu. */
 function RuangKaca({ r, sisi, label }: { r: Ruang; sisi: 'kanan' | 'kiri'; label: string }) {
   const x1 = keX(r.x1);
@@ -508,11 +532,8 @@ function RuangKaca({ r, sisi, label }: { r: Ruang; sisi: 'kanan' | 'kiri'; label
         <planeGeometry args={[x2 - x1, zDepan]} />
         <meshStandardMaterial color={sisi === 'kanan' ? '#d9c7a7' : '#d6dde8'} />
       </mesh>
-      <Html position={[(p1 + p2) / 2, 0.15, zDepan + 0.35]} center zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
-        <span className="whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-navy shadow-sm">
-          {label}
-        </span>
-      </Html>
+      {/* plang nama ruangan, menempel di panel kaca terlebar */}
+      <Plang teks={label} x={p1 - x1 > x2 - p2 ? (x1 + p1) / 2 : (p2 + x2) / 2} z={zDepan + 0.04} />
     </group>
   );
 }
@@ -688,14 +709,6 @@ function Pemandangan({ malam, senja }: { malam: boolean; senja: boolean }) {
 // ---------------------------------------------------------
 // Area santai: bar kopi, sofa, pojok ice breaking
 // ---------------------------------------------------------
-function LabelLantai({ di, teks }: { di: [number, number, number]; teks: string }) {
-  return (
-    <Html position={di} center zIndexRange={[8, 0]} style={{ pointerEvents: 'none' }}>
-      <span className="whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-navy shadow-sm">{teks}</span>
-    </Html>
-  );
-}
-
 function BarKopi() {
   const b = BAR_KOPI;
   const x1 = keX(b.x1);
@@ -743,7 +756,6 @@ function BarKopi() {
         <meshStandardMaterial color="#7c2d12" />
       </mesh>
       <Uap posisi={[x2 - 0.5, 1.8, z]} />
-      <LabelLantai di={[cx, 1.95, z]} teks="☕ Bar Kopi" />
     </group>
   );
 }
@@ -771,7 +783,6 @@ function SofaSantai() {
           <meshStandardMaterial color="#d4af37" />
         </RoundedBox>
       </group>
-      <LabelLantai di={[keX(s.x1), 1.35, z]} teks="🛋️ Sofa" />
     </group>
   );
 }
@@ -824,7 +835,6 @@ function PojokIceBreaking() {
           </mesh>
         );
       })}
-      <LabelLantai di={[cx - 2.3, 0.1, cz + 1.2]} teks="🎲 Pojok Ice Breaking" />
     </group>
   );
 }
@@ -969,8 +979,8 @@ function Ruangan({ jam }: { jam: Date }) {
         <meshStandardMaterial map={papanRencana} />
       </mesh>
 
-      <RuangKaca r={RUANG_MANAJER} sisi="kanan" label="🧑‍💼 Ruang Manajer" />
-      <RuangKaca r={RUANG_MEETING} sisi="kiri" label="🤝 Ruang Meeting" />
+      <RuangKaca r={RUANG_MANAJER} sisi="kanan" label="Ruang Manajer" />
+      <RuangKaca r={RUANG_MEETING} sisi="kiri" label="Ruang Meeting" />
 
       {/* ===== Area santai (depan) ===== */}
       <BarKopi />
