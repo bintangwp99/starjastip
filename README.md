@@ -133,11 +133,11 @@ Nama bisa diganti di `src/config/kantorAi.ts` **dan** `supabase/functions/kantor
 1. SQL Editor → jalankan `supabase/kantor-ai.sql`.
 2. Daftar di **openrouter.ai** → **Keys** → *Create Key* (gratis, tanpa kartu kredit).
 3. Supabase → Edge Functions → **Secrets** → tambah `OPENROUTER_API_KEY` = kunci tadi. (Jangan pernah taruh kunci ini di kode/website.)
-   Opsional: `OPENROUTER_MODEL` untuk memilih model lain (default `openrouter/free` = otomatis pakai model gratis yang tersedia).
+   Opsional: `OPENROUTER_MODEL` = model yang dicoba pertama; `OPENROUTER_MODEL_CADANGAN` = model **berbayar** yang dipakai hanya jika kuota gratis harian habis.
 4. Edge Functions → Deploy a new function → Via Editor → nama `kantor-ai` → isi file `index.ts` dengan `supabase/functions/kantor-ai/index.ts` → Deploy → matikan **Verify JWT**.
 
 Jika muncul error soal *data policy / privacy*: buka **openrouter.ai/settings/privacy** lalu izinkan model gratis.
 
 **Alur:** Rapat dengan Bima → rencana N hari → *Kerjakan semua* (Sekar → Arka → Laras → Bima) → Anda **Setujui** atau **Minta Revisi** → unduh PNG + salin caption → unggah ke IG (pasang stiker link) → **Tandai Sudah Diposting**. AI tidak pernah mengunggah sendiri.
 
-AI lewat **OpenRouter model gratis**: Rp0, tapi ada batas jumlah panggilan per hari dan kualitas bisa naik-turun. 1 konten = 4 panggilan AI; rencana mingguan = 1 panggilan.
+AI lewat **OpenRouter model gratis**: Rp0. **Rotasi model otomatis**: daftar model gratis diambil dari OpenRouter tiap jam; model yang kena limit/error/jawabannya rusak diistirahatkan sementara (tabel `status_model_ai`) dan pekerjaan pindah ke model berikutnya. Statusnya terlihat di panel **Status Model AI**. Kuota harian gratis berlaku per akun (semua model gratis) dan direset 07:00 WIB. 1 konten = 4 panggilan AI; rencana = 1 panggilan.

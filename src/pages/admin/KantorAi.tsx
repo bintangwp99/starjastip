@@ -7,6 +7,7 @@ import { pesanError, supabase } from '../../lib/supabase';
 import type { LogKantorAi, Produk, TugasKonten } from '../../lib/types';
 import { formatTanggal } from '../../lib/util';
 import DetailKonten, { tglTayang } from './kantor/DetailKonten';
+import PanelModel from './kantor/PanelModel';
 
 const besok = () => new Date(Date.now() + 7 * 3600_000 + 864e5).toISOString().slice(0, 10);
 
@@ -29,6 +30,7 @@ export default function KantorAi() {
   // Karyawan yang sedang bekerja + tugasnya (proses berjalan di browser, satu per satu).
   const [kerja, setKerja] = useState<{ karyawan: string; tugasId: string } | null>(null);
   const berhenti = useRef(false);
+  const [segarkanModel, setSegarkanModel] = useState(0);
 
   const muat = useCallback(async () => {
     const [t, l, p] = await Promise.all([
@@ -58,20 +60,31 @@ export default function KantorAi() {
       // Ambil status terbaru dari database (state halaman bisa tertinggal, mis. setelah minta revisi).
       const { data: awal } = await supabase.from('tugas_konten').select('status').eq('id', id).single();
       let status = (awal?.status as string) ?? '';
+      let ulang = 0;
       while (PENGERJA[status] && !berhenti.current) {
         setKerja({ karyawan: PENGERJA[status], tugasId: id });
         const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'kerjakan', tugas_id: id });
         if (error || !data) {
+          // Model sibuk → server sudah pindah model; tunggu sebentar lalu lanjut otomatis (maks. 3x).
+          if (error && /sibuk|istirahat/i.test(error) && !/Kuota harian/i.test(error) && ulang < 3) {
+            ulang++;
+            toast(`${PENGERJA[status]}: model sibuk, mencoba model lain (${ulang}/3)...`);
+            await new Promise((r) => setTimeout(r, 20_000));
+            continue;
+          }
           toast(`${PENGERJA[status]}: ${error}`, 'error');
           setKerja(null);
+          setSegarkanModel((n) => n + 1);
           await muat();
           return;
         }
+        ulang = 0;
         status = data.tugas.status;
         setTugas((lama) => lama.map((x) => (x.id === id ? data.tugas : x)));
       }
     }
     setKerja(null);
+    setSegarkanModel((n) => n + 1);
     await muat();
     if (!berhenti.current) toast('Tim AI selesai — konten menunggu persetujuan Anda ✅');
   }
@@ -239,6 +252,8 @@ export default function KantorAi() {
           onHapus={() => hapus(terpilih.id)}
         />
       )}
+
+      <PanelModel segarkanKe={segarkanModel} />
 
       {/* Aktivitas */}
       <section className="kartu p-5">

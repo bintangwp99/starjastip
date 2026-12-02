@@ -62,3 +62,21 @@ drop trigger if exists trg_tugas_konten_diperbarui on public.tugas_konten;
 create trigger trg_tugas_konten_diperbarui
 before update on public.tugas_konten
 for each row execute function public.set_diperbarui_pada();
+
+-- ---------------------------------------------------------
+-- Status model AI (rotasi otomatis model OpenRouter).
+-- Diisi oleh Edge Function: model yang kena limit/error diistirahatkan
+-- sementara (istirahat_sampai), lalu pekerjaan pindah ke model lain.
+-- ---------------------------------------------------------
+create table if not exists public.status_model_ai (
+  model             text primary key,
+  istirahat_sampai  timestamptz,
+  alasan            text,
+  sukses            int not null default 0,
+  gagal             int not null default 0,
+  terakhir_dipakai  timestamptz
+);
+alter table public.status_model_ai enable row level security;
+drop policy if exists "admin lihat status model" on public.status_model_ai;
+create policy "admin lihat status model" on public.status_model_ai
+  for select to authenticated using (public.admin_terverifikasi());
