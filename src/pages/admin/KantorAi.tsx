@@ -12,6 +12,7 @@ import PanelCs from './kantor/PanelCs';
 import PanelModel from './kantor/PanelModel';
 import PanelPesanan from './kantor/PanelPesanan';
 import PanelRiset from './kantor/PanelRiset';
+import RuangKantor from './kantor/RuangKantor';
 
 const besok = () => new Date(Date.now() + 7 * 3600_000 + 864e5).toISOString().slice(0, 10);
 
@@ -53,6 +54,10 @@ export default function KantorAi() {
   const sibukDimas = useCallback((b: boolean) => {
     setSibukLain(b ? 'Dimas' : null);
     if (!b) setSegarkanModel((n) => n + 1);
+  }, []);
+  const pilihKaryawan = useCallback((nama: string) => {
+    const ruang: Record<string, typeof tab> = { Putri: 'riset', Nadia: 'cs', Rani: 'pesanan', Dimas: 'analis' };
+    setTab(ruang[nama] ?? 'konten');
   }, []);
   const kirimArahan = useCallback((teks: string) => {
     setForm((f) => ({ ...f, arahan: teks.slice(0, 500) }));
@@ -170,27 +175,26 @@ export default function KantorAi() {
       <div>
         <h1 className="text-2xl font-bold">Kantor AI</h1>
         <p className="mt-1 text-sm text-gray-600">
-          Tim AI untuk konten IG Story, riset tren, balasan chat, pengingat pesanan, dan laporan penjualan. Mereka menyiapkan, <b>Anda yang memeriksa & mengirim</b>.
+          Tim AI untuk konten IG Story, riset tren, balasan chat, pengingat pesanan, dan laporan penjualan. Mereka menyiapkan,{' '}
+          <b>Anda yang memeriksa & mengirim</b>.
         </p>
       </div>
 
-      {/* Karyawan */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {/* Ruang kantor animasi — klik karyawan untuk membuka ruang kerjanya */}
+      <RuangKantor aktif={kerja?.karyawan ?? sibukLain} onPilih={pilihKaryawan} />
+      <div className="flex flex-wrap gap-2">
         {KARYAWAN_AI.map((k) => {
           const aktif = kerja?.karyawan === k.nama || sibukLain === k.nama;
           return (
-            <div key={k.nama} className={`kartu p-4 transition ${aktif ? 'ring-2 ring-emas' : ''}`}>
-              <div className="flex items-center gap-3">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-navy-light text-2xl">{k.ikon}</span>
-                <div>
-                  <p className="font-bold">{k.nama}</p>
-                  <p className="text-xs text-gray-500">{k.peran}</p>
-                </div>
-              </div>
-              <p className={`mt-3 text-xs ${aktif ? 'font-semibold text-emas-dark' : 'text-gray-500'}`}>
-                {aktif ? '⏳ Sedang bekerja...' : k.tugas}
-              </p>
-            </div>
+            <button
+              key={k.nama}
+              type="button"
+              onClick={() => pilihKaryawan(k.nama)}
+              title={k.tugas}
+              className={`rounded-full border px-3 py-1 text-xs transition hover:border-navy ${aktif ? 'border-emas bg-emas-light font-semibold' : 'bg-white'}`}
+            >
+              {k.ikon} <b>{k.nama}</b> · {aktif ? 'sedang bekerja...' : k.peran}
+            </button>
           );
         })}
       </div>
