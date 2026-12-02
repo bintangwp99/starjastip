@@ -23,6 +23,7 @@ export default function Footer() {
             <li><Link to="/keranjang" className="transition hover:text-emas-terang">Keranjang</Link></li>
             <li><Link to="/cek-pesanan" className="transition hover:text-emas-terang">Cek Status Pesanan</Link></li>
             <li><Link to="/syarat" className="transition hover:text-emas-terang">Syarat &amp; Ketentuan</Link></li>
+            <li><Link to="/privasi" className="transition hover:text-emas-terang">Kebijakan Privasi</Link></li>
           </ul>
         </div>
         <div>

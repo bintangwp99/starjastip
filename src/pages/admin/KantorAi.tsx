@@ -9,6 +9,7 @@ import { formatTanggal } from '../../lib/util';
 import DetailKonten, { tglTayang } from './kantor/DetailKonten';
 import PanelAnalis from './kantor/PanelAnalis';
 import PanelCs from './kantor/PanelCs';
+import PanelInbox from './kantor/PanelInbox';
 import PanelModel from './kantor/PanelModel';
 import PanelPesanan from './kantor/PanelPesanan';
 import PanelRiset from './kantor/PanelRiset';
@@ -39,7 +40,7 @@ export default function KantorAi() {
   } | null>(null);
   const berhenti = useRef(false);
   const [segarkanModel, setSegarkanModel] = useState(0);
-  const [tab, setTab] = useState<'konten' | 'riset' | 'cs' | 'pesanan' | 'analis'>('konten');
+  const [tab, setTab] = useState<'konten' | 'riset' | 'inbox' | 'cs' | 'pesanan' | 'analis'>('konten');
   // Nadia/Dimas sedang bekerja (di luar alur konten).
   const [sibukLain, setSibukLain] = useState<string | null>(null);
   // Sinyal ke ruang kantor: setiap perintah → semua karyawan berkumpul di ruang meeting.
@@ -52,6 +53,8 @@ export default function KantorAi() {
     if (b) panggilRapat();
     if (!b) setSegarkanModel((n) => n + 1);
   }, [panggilRapat]);
+  // Draf WA dibuat otomatis saat chat dibuka — tidak memanggil rapat agar tim tidak bolak-balik.
+  const sibukNadiaWa = useCallback((b: boolean) => setSibukLain(b ? 'Nadia' : null), []);
   const sibukPutri = useCallback((b: boolean) => {
     setSibukLain(b ? 'Putri' : null);
     if (b) panggilRapat();
@@ -215,6 +218,7 @@ export default function KantorAi() {
           [
             ['konten', '🎬 Konten IG Story'],
             ['riset', '🔎 Riset Tren (Putri)'],
+            ['inbox', '📥 Kotak Masuk WA'],
             ['cs', '💬 CS Chat (Nadia)'],
             ['pesanan', '📦 Admin Pesanan (Rani)'],
             ['analis', '📊 Laporan (Dimas)'],
@@ -232,6 +236,7 @@ export default function KantorAi() {
 
       {tab === 'riset' && <PanelRiset produkMap={produkMap} onSibuk={sibukPutri} onArahan={kirimArahan} />}
       {tab === 'cs' && <PanelCs onSibuk={sibukNadia} />}
+      {tab === 'inbox' && <PanelInbox onSibuk={sibukNadiaWa} />}
       {tab === 'pesanan' && <PanelPesanan />}
       {tab === 'analis' && <PanelAnalis onSibuk={sibukDimas} onArahan={kirimArahan} />}
 

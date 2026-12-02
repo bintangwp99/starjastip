@@ -93,5 +93,38 @@ Deno.serve(async (req) => {
 
   // Terlihat di Supabase → Edge Functions → kirim-wa → Logs.
   console.log(JSON.stringify({ jenis, kode: p.kode, status: res.status, hasil }));
+
+  // Catat juga di Kotak Masuk WA (jika tabelnya sudah dibuat lewat supabase/wa-inbox.sql).
+  if (res.ok) {
+    try {
+      const noWa = nomorInternasional(pemesan.no_wa);
+      const { data: pc } = await db
+        .from('percakapan_wa')
+        .upsert({ no_wa: noWa }, { onConflict: 'no_wa', ignoreDuplicates: false })
+        .select('id,nama')
+        .single();
+      if (pc) {
+        const isi =
+          jenis === 'pesanan_baru'
+            ? `[Template otomatis] Pesanan ${p.kode} diterima, total ${rupiah(p.total)}. Menunggu pembayaran.`
+            : `[Template otomatis] Pembayaran pesanan ${p.kode} (${rupiah(p.total)}) sudah diterima.`;
+        await db.from('pesan_wa').insert({
+          percakapan_id: pc.id,
+          arah: 'keluar',
+          wa_message_id: (hasil as { messages?: { id: string }[] }).messages?.[0]?.id ?? null,
+          tipe: 'template',
+          isi,
+          status: 'terkirim',
+          sumber: 'template',
+        });
+        await db
+          .from('percakapan_wa')
+          .update({ nama: pc.nama ?? pemesan.nama, pesan_terakhir: isi.slice(0, 200), terakhir_pada: new Date().toISOString() })
+          .eq('id', pc.id);
+      }
+    } catch (e) {
+      console.warn('Gagal mencatat ke kotak masuk:', (e as Error).message);
+    }
+  }
   return json(res.ok ? 200 : 502, { ok: res.ok, hasil });
 });

@@ -16,6 +16,7 @@
 //   { aksi: 'balas_chat', pesan, kode_pesanan?, situs? }
 //   { aksi: 'laporan', dari: 'YYYY-MM-DD', sampai: 'YYYY-MM-DD' }
 //   { aksi: 'riset', catatan?: string }
+//   { aksi: 'wa_draf', percakapan_id, situs? } · { aksi: 'wa_kirim', percakapan_id, isi }
 //   { aksi: 'status_model' } · { aksi: 'reset_model' }
 //
 // Secrets (Supabase → Edge Functions → Secrets):
@@ -748,7 +749,8 @@ const FAQ_TOKO = `Ketentuan toko (dari halaman Syarat & Ketentuan):
 // ---------------------------------------------------------
 // 6) NADIA — CS Chat: draf balasan untuk pesan pembeli
 // ---------------------------------------------------------
-async function balasChat(db: Db, pesanAsli: string, kodeInput: string, situs: string) {
+/** Nadia menyusun draf balasan (tanpa menyimpan). `percakapan` = riwayat chat beberapa baris. */
+async function susunBalasan(db: Db, pesanAsli: string, kodeInput: string, situs: string, percakapan = false) {
   const { produk, tutup } = await muatToko(db);
   const pesan = samarkan(pesanAsli);
 
@@ -790,7 +792,11 @@ async function balasChat(db: Db, pesanAsli: string, kodeInput: string, situs: st
     produk_ids: arr({ type: 'integer' }, 'id produk yang dibahas, boleh kosong'),
   });
 
-  const isi = `Hari ini ${hariIniWib()}. Pesan dari pembeli:
+  const isi = `Hari ini ${hariIniWib()}. ${
+    percakapan
+      ? 'Riwayat chat WhatsApp (baris "Pembeli:" dari pembeli, "Toko:" balasan kita sebelumnya). Balas pesan TERAKHIR pembeli dengan memperhatikan konteks:'
+      : 'Pesan dari pembeli:'
+  }
 """
 ${pesan}
 """
@@ -833,17 +839,22 @@ Peranmu: NADIA, Customer Service. Kamu menyiapkan DRAF balasan chat pembeli; pem
     ? hasil.niat
     : 'lainnya';
   const perluAdmin = hasil.perlu_admin === true || niat === 'keluhan' || peringatan.length > 0;
+  return { balasan, niat, perluAdmin, alasan: potong(hasil.alasan_perlu_admin, 500) || null, peringatan, kode };
+}
 
+async function balasChat(db: Db, pesanAsli: string, kodeInput: string, situs: string) {
+  const r = await susunBalasan(db, pesanAsli, kodeInput, situs);
+  const { niat, perluAdmin } = r;
   const { data: baris, error } = await db
     .from('balasan_cs')
     .insert({
       pesan: potong(pesanAsli, 2000),
-      kode_pesanan: kode || null,
-      balasan,
+      kode_pesanan: r.kode || null,
+      balasan: r.balasan,
       niat,
       perlu_admin: perluAdmin,
-      alasan: potong(hasil.alasan_perlu_admin, 500) || null,
-      peringatan,
+      alasan: r.alasan,
+      peringatan: r.peringatan,
     })
     .select('*')
     .single();
@@ -853,6 +864,84 @@ Peranmu: NADIA, Customer Service. Kamu menyiapkan DRAF balasan chat pembeli; pem
     pesan: `Menyiapkan balasan chat (${niat.replace('_', ' ')})${perluAdmin ? ' — perlu dicek admin' : ''} · model: ${modelTerakhir}`,
   });
   return baris;
+}
+
+// ---------------------------------------------------------
+// 6b) NADIA di Kotak Masuk WhatsApp: draf dari riwayat chat & kirim (API resmi)
+// ---------------------------------------------------------
+const JENDELA_24_JAM = 24 * 3600_000;
+
+async function drafWa(db: Db, percakapanId: string, situs: string) {
+  const { data: pc } = await db.from('percakapan_wa').select('*').eq('id', percakapanId).maybeSingle();
+  if (!pc) throw new Error('Percakapan tidak ditemukan');
+  const { data: pesan } = await db
+    .from('pesan_wa')
+    .select('arah,isi,wa_message_id,dibuat_pada')
+    .eq('percakapan_id', percakapanId)
+    .order('dibuat_pada', { ascending: false })
+    .limit(12);
+  const riwayat = daftar<{ arah: string; isi: string; wa_message_id: string | null }>(pesan).reverse();
+  const terakhirMasuk = [...riwayat].reverse().find((m) => m.arah === 'masuk');
+  if (!terakhirMasuk) throw new Error('Belum ada pesan dari pembeli untuk dibalas');
+  // Hanya isi chat yang dikirim ke AI — tanpa nama & nomor pembeli (nomor/email di isi chat disamarkan).
+  const teksRiwayat = riwayat.map((m) => `${m.arah === 'masuk' ? 'Pembeli' : 'Toko'}: ${potong(m.isi, 600)}`).join('\n');
+  const r = await susunBalasan(db, teksRiwayat, '', situs, true);
+  const { data: baru, error } = await db
+    .from('percakapan_wa')
+    .update({
+      draf: r.balasan,
+      draf_niat: r.niat,
+      draf_perlu_admin: r.perluAdmin,
+      draf_catatan: r.alasan,
+      draf_peringatan: r.peringatan,
+      draf_untuk: terakhirMasuk.wa_message_id,
+    })
+    .eq('id', percakapanId)
+    .select('*')
+    .single();
+  if (error) throw new Error(`Gagal menyimpan draf: ${error.message}`);
+  await db.from('log_kantor_ai').insert({
+    karyawan: 'Nadia',
+    pesan: `Menyiapkan draf balasan WhatsApp (${r.niat.replace('_', ' ')})${r.perluAdmin ? ' — perlu dicek admin' : ''} · model: ${modelTerakhir}`,
+  });
+  return baru;
+}
+
+async function kirimWa(db: Db, percakapanId: string, isi: string) {
+  const token = Deno.env.get('WA_TOKEN');
+  const idNomor = Deno.env.get('WA_PHONE_NUMBER_ID');
+  if (!token || !idNomor) throw new Error('WA_TOKEN / WA_PHONE_NUMBER_ID belum diisi di Supabase → Edge Functions → Secrets');
+  const { data: pc } = await db.from('percakapan_wa').select('id,no_wa,terakhir_masuk_pada').eq('id', percakapanId).maybeSingle();
+  if (!pc) throw new Error('Percakapan tidak ditemukan');
+  // Aturan WhatsApp: pesan bebas hanya boleh dalam 24 jam sejak pesan terakhir pembeli.
+  const masuk = pc.terakhir_masuk_pada ? new Date(pc.terakhir_masuk_pada as string).getTime() : 0;
+  if (Date.now() - masuk > JENDELA_24_JAM) {
+    throw new Error('Sudah lewat 24 jam sejak pesan terakhir pembeli. Aturan WhatsApp: hanya pesan template yang boleh dikirim — balas dari aplikasi WA Business di HP atau tunggu pembeli chat lagi.');
+  }
+  const res = await fetch(`https://graph.facebook.com/${Deno.env.get('WA_API_VERSION') ?? 'v23.0'}/${idNomor}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: pc.no_wa, type: 'text', text: { body: isi, preview_url: true } }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const hasil = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = (hasil as { error?: { message?: string; error_data?: { details?: string } } }).error;
+    throw new Error(`WhatsApp menolak pesan: ${e?.error_data?.details ?? e?.message ?? res.status}`);
+  }
+  const waId = (hasil as { messages?: { id: string }[] }).messages?.[0]?.id ?? null;
+  const sekarang = new Date().toISOString();
+  const { data: pesan, error } = await db
+    .from('pesan_wa')
+    .insert({ percakapan_id: percakapanId, arah: 'keluar', wa_message_id: waId, isi, status: 'terkirim', sumber: 'api', dibuat_pada: sekarang })
+    .select('*')
+    .single();
+  if (error) throw new Error(`Terkirim, tapi gagal dicatat: ${error.message}`);
+  await db
+    .from('percakapan_wa')
+    .update({ pesan_terakhir: isi.slice(0, 200), terakhir_pada: sekarang, belum_dibaca: 0, draf: null, draf_untuk: null, draf_peringatan: [], draf_catatan: null })
+    .eq('id', percakapanId);
+  return pesan;
 }
 
 // ---------------------------------------------------------
@@ -1313,6 +1402,16 @@ Deno.serve(async (req) => {
       const tgl = /^\d{4}-\d{2}-\d{2}$/;
       if (!tgl.test(String(body.dari)) || !tgl.test(String(body.sampai))) return json(400, { error: 'Tanggal tidak valid' });
       return json(200, { ok: true, laporan: await buatLaporan(db, String(body.dari), String(body.sampai)) });
+    }
+    if (body.aksi === 'wa_draf') {
+      if (typeof body.percakapan_id !== 'string') return json(400, { error: 'percakapan_id wajib' });
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.pages.dev';
+      return json(200, { ok: true, percakapan: await drafWa(db, body.percakapan_id, situs) });
+    }
+    if (body.aksi === 'wa_kirim') {
+      const isi = potong(body.isi, 4000);
+      if (typeof body.percakapan_id !== 'string' || !isi) return json(400, { error: 'percakapan_id & isi wajib' });
+      return json(200, { ok: true, pesan: await kirimWa(db, body.percakapan_id, isi) });
     }
     if (body.aksi === 'riset') {
       return json(200, { ok: true, riset: await risetTren(db, potong(body.catatan, 1000)) });

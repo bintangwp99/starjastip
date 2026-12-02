@@ -154,3 +154,30 @@ AI lewat **OpenRouter model gratis**: Rp0. **Rotasi model otomatis**: daftar mod
 **Tahap 3:**
 - **Riset Tren (Putri):** kalender momen (12.12, Natal, gajian, Ramadan, tutup PO, dll. — tanggal hari besar Islam perkiraan, ada di `MOMEN_TETAP` di fungsi `kantor-ai`) + penjualan 30 hari + catatan tren dari Anda → momen & ide konten → **Kirim ke Bima**. Model AI tidak membuka internet.
 - **Admin Pesanan (Rani):** daftar WA yang perlu dikirim hari ini — pengingat bayar (3 jam, 24 jam, 48 jam → konfirmasi terakhir → tinjau pembatalan 12 jam kemudian), kabar *dibelikan*/*dikirim*, minta ulasan (≤14 hari setelah selesai). Klik **Kirim via WhatsApp** membuka WA dengan pesan siap kirim & mencatatnya (tabel `pengingat_pesanan`). Aturan di `src/lib/pengingat.ts`. Data pembeli tidak dikirim ke AI.
+
+## 📥 WhatsApp resmi — Kotak Masuk + draf Nadia (Tahap 1 integrasi)
+
+Pakai **WhatsApp Business Platform (Cloud API) resmi Meta**. Jangan pakai bot WhatsApp Web tidak resmi (whatsapp-web.js, "WA gateway" murah, dll.): melanggar aturan WhatsApp dan nomor bisa diblokir permanen.
+
+**Alur:** pembeli chat → `wa-webhook` menyimpan pesan → tab **Kantor AI → 📥 Kotak Masuk WA** (realtime) → Nadia otomatis membuat draf saat chat dibuka → Anda edit → **Kirim via WhatsApp**. Balasan dari aplikasi WA Business di HP juga tercatat (fitur *coexistence*). AI tidak pernah mengirim sendiri.
+
+**Aturan 24 jam WhatsApp:** pesan bebas hanya boleh dalam 24 jam sejak pesan terakhir pembeli (gratis). Di luar itu hanya pesan *template* yang disetujui Meta (berbayar per pesan).
+
+### Setup (sekali)
+1. **SQL Editor** → jalankan `supabase/wa-inbox.sql`.
+2. **Meta Business**: buka business.facebook.com → buat *Business portfolio* (lengkapi verifikasi bisnis bila diminta).
+3. **Aplikasi Meta**: developers.facebook.com → *My Apps* → *Create App* → jenis **Business** → tambahkan produk **WhatsApp**.
+4. **Sambungkan nomor**: WhatsApp → *API Setup / Getting started* → *Add phone number*. Jika tersedia, pilih opsi menyambungkan **WhatsApp Business app yang sudah ada** (coexistence) dan ikuti langkah scan QR dari aplikasi WA Business di HP. Jika opsi itu tidak muncul untuk nomor Anda, coexistence biasanya hanya tersedia lewat mitra resmi Meta (BSP) — atau gunakan nomor kedua khusus API.
+5. **Token permanen**: Business Settings → *Users → System users* → tambah system user (Admin) → *Assign assets* (aplikasi + WhatsApp account) → *Generate token* dengan izin `whatsapp_business_messaging` dan `whatsapp_business_management`.
+6. **Supabase → Edge Functions → Secrets** (JANGAN taruh di kode / chat):
+   - `WA_TOKEN` = token permanen langkah 5
+   - `WA_PHONE_NUMBER_ID` = *Phone number ID* (halaman API Setup)
+   - `WA_APP_SECRET` = App settings → Basic → *App secret*
+   - `WA_VERIFY_TOKEN` = teks acak buatan Anda (mis. 30 karakter acak)
+7. **Deploy Edge Function** `wa-webhook` (isi `supabase/functions/wa-webhook/index.ts`), **Verify JWT dimatikan**. Deploy ulang `kantor-ai` (ada aksi `wa_draf` & `wa_kirim`) dan `kirim-wa`.
+8. **Webhook di Meta**: WhatsApp → *Configuration* → Callback URL `https://<project>.supabase.co/functions/v1/wa-webhook`, Verify token = `WA_VERIFY_TOKEN` → *Verify and save* → *Manage* → subscribe **messages** (dan **smb_message_echoes** jika ada, untuk mencatat balasan dari HP).
+9. **Mode Live**: App settings → Basic → isi *Privacy Policy URL* = `https://<website>/privasi` → ubah aplikasi ke **Live**.
+10. Kirim chat ke nomor toko dari HP lain → harus muncul di Kotak Masuk WA dalam beberapa detik.
+
+Tanda tangan `X-Hub-Signature-256` diverifikasi dengan `WA_APP_SECRET`, jadi orang lain tidak bisa memalsukan pesan masuk.
+

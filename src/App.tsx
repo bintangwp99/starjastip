@@ -11,6 +11,7 @@ import Checkout from './pages/Checkout';
 import Katalog from './pages/Katalog';
 import Keranjang from './pages/Keranjang';
 import PesananBerhasil from './pages/PesananBerhasil';
+import Privasi from './pages/Privasi';
 import Syarat from './pages/Syarat';
 
 // Halaman admin dimuat terpisah — pembeli tidak perlu mengunduh kodenya.
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="/pesanan/:kode" element={<PesananBerhasil />} />
           <Route path="/cek-pesanan" element={<CekPesanan />} />
           <Route path="/syarat" element={<Syarat />} />
+          <Route path="/privasi" element={<Privasi />} />
           <Route path="*" element={<TidakDitemukan />} />
         </Route>
 

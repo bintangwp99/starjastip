@@ -243,3 +243,33 @@ export interface RisetTren {
   };
   dibuat_pada: string;
 }
+
+// ---- Kotak masuk WhatsApp ----
+export interface PercakapanWa {
+  id: string;
+  no_wa: string;
+  nama: string | null;
+  pesan_terakhir: string | null;
+  terakhir_pada: string;
+  terakhir_masuk_pada: string | null;
+  belum_dibaca: number;
+  draf: string | null;
+  draf_niat: string | null;
+  draf_perlu_admin: boolean;
+  draf_catatan: string | null;
+  draf_peringatan: string[];
+  draf_untuk: string | null;
+}
+
+export interface PesanWa {
+  id: number;
+  percakapan_id: string;
+  arah: 'masuk' | 'keluar';
+  wa_message_id: string | null;
+  tipe: string;
+  isi: string;
+  status: string | null;
+  sumber: string;
+  error: string | null;
+  dibuat_pada: string;
+}
