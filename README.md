@@ -131,10 +131,13 @@ Nama bisa diganti di `src/config/kantorAi.ts` **dan** `supabase/functions/kantor
 
 **Setup (sekali):**
 1. SQL Editor → jalankan `supabase/kantor-ai.sql`.
-2. Buat API key di **console.anthropic.com** (isi saldo/kredit dulu).
-3. Supabase → Edge Functions → **Secrets** → tambah `ANTHROPIC_API_KEY` = kunci tadi. (Jangan pernah taruh kunci ini di kode/website.)
+2. Daftar di **openrouter.ai** → **Keys** → *Create Key* (gratis, tanpa kartu kredit).
+3. Supabase → Edge Functions → **Secrets** → tambah `OPENROUTER_API_KEY` = kunci tadi. (Jangan pernah taruh kunci ini di kode/website.)
+   Opsional: `OPENROUTER_MODEL` untuk memilih model lain (default `openrouter/free` = otomatis pakai model gratis yang tersedia).
 4. Edge Functions → Deploy a new function → Via Editor → nama `kantor-ai` → isi file `index.ts` dengan `supabase/functions/kantor-ai/index.ts` → Deploy → matikan **Verify JWT**.
+
+Jika muncul error soal *data policy / privacy*: buka **openrouter.ai/settings/privacy** lalu izinkan model gratis.
 
 **Alur:** Rapat dengan Bima → rencana N hari → *Kerjakan semua* (Sekar → Arka → Laras → Bima) → Anda **Setujui** atau **Minta Revisi** → unduh PNG + salin caption → unggah ke IG (pasang stiker link) → **Tandai Sudah Diposting**. AI tidak pernah mengunggah sendiri.
 
-Model: Claude Opus 5.5. Perkiraan biaya ±US$0,1–0,3 per konten (4 panggilan AI).
+AI lewat **OpenRouter model gratis**: Rp0, tapi ada batas jumlah panggilan per hari dan kualitas bisa naik-turun. 1 konten = 4 panggilan AI; rencana mingguan = 1 panggilan.

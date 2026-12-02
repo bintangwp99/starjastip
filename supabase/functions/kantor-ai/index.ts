@@ -11,16 +11,16 @@
 //   { aksi: 'kerjakan', tugas_id: uuid }   → menjalankan SATU langkah berikutnya
 //
 // Secrets (Supabase → Edge Functions → Secrets):
-//   ANTHROPIC_API_KEY   ← kunci API dari console.anthropic.com
+//   OPENROUTER_API_KEY  ← kunci API dari openrouter.ai/keys
+//   OPENROUTER_MODEL    ← (opsional) model lain, default "openrouter/free"
+//                          = OpenRouter otomatis memilih model GRATIS yang tersedia
 // SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY otomatis tersedia.
 //
 // Harga TIDAK pernah dikarang AI: dihitung di sini dari tabel produk &
 // pengaturan (rumus sama dengan buat_pesanan), lalu dicek ulang oleh Bima.
 // =========================================================
-import { createClient } from 'npm:@supabase/supabase-js@2';
-import Anthropic from 'npm:@anthropic-ai/sdk';
-
-const MODEL = 'claude-opus-5-5';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+const MODEL_DEFAULT = 'openrouter/free';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -42,7 +42,7 @@ function isiJwt(token: string): Record<string, unknown> {
 // ---------------------------------------------------------
 // Data toko
 // ---------------------------------------------------------
-type Db = ReturnType<typeof createClient>;
+type Db = SupabaseClient;
 
 interface FaktaProduk {
   id: number;
@@ -139,41 +139,81 @@ Aturan yang tidak boleh dilanggar:
 }
 
 // ---------------------------------------------------------
-// Pemanggilan Claude dengan structured outputs (JSON sesuai skema)
+// Pemanggilan AI lewat OpenRouter (format JSON sesuai skema)
 // ---------------------------------------------------------
-let klien: Anthropic | null = null;
+const jeda = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function tanyaAi<T>(system: string, isi: string, schema: Record<string, unknown>, effort: 'low' | 'medium' | 'high'): Promise<T> {
-  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
-  if (!apiKey) throw new Error('ANTHROPIC_API_KEY belum diisi di Supabase → Edge Functions → Secrets');
-  klien ??= new Anthropic({ apiKey });
-
-  // Parameter disusun sebagai objek biasa agar tetap jalan walau versi tipe SDK berbeda.
-  const params = {
-    model: MODEL,
-    max_tokens: 16000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default', // jika model menolak, API otomatis mencoba model cadangan
-    system,
-    messages: [{ role: 'user', content: isi }],
-    output_config: { effort, format: { type: 'json_schema', schema } },
-  };
-  let res;
+/** Ambil objek JSON dari jawaban model (buang ```json ... ``` atau teks pembuka). */
+function ambilJson(teks: string): unknown {
+  const bersih = teks.replace(/```(?:json)?/gi, '').trim();
   try {
-    res = await klien.beta.messages.create(params as never);
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('ANTHROPIC_API_KEY tidak valid');
-    if (e instanceof Anthropic.RateLimitError) throw new Error('Batas pemakaian AI tercapai, coba lagi sebentar lagi');
-    if (e instanceof Anthropic.APIError) throw new Error(`Layanan AI error (${e.status}): ${e.message}`);
-    throw e;
+    return JSON.parse(bersih);
+  } catch {
+    const a = bersih.indexOf('{');
+    const b = bersih.lastIndexOf('}');
+    if (a >= 0 && b > a) return JSON.parse(bersih.slice(a, b + 1));
+    throw new Error('Jawaban AI bukan JSON');
   }
-  if (res.stop_reason === 'refusal') throw new Error('AI menolak mengerjakan permintaan ini — ubah arahan lalu coba lagi');
-  if (res.stop_reason === 'max_tokens') throw new Error('Jawaban AI terpotong, coba lagi');
-  const teks = res.content
-    .filter((b: { type: string }) => b.type === 'text')
-    .map((b: { text: string }) => b.text)
-    .join('');
-  return JSON.parse(teks) as T;
+}
+
+async function tanyaAi<T>(system: string, isi: string, schema: Record<string, unknown>, _effort: 'low' | 'medium' | 'high'): Promise<T> {
+  const apiKey = Deno.env.get('OPENROUTER_API_KEY');
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY belum diisi di Supabase → Edge Functions → Secrets');
+  const model = Deno.env.get('OPENROUTER_MODEL') || MODEL_DEFAULT;
+
+  // Model gratis kadang mengabaikan format, jadi skema juga ditulis di prompt.
+  const sistem = `${system}
+
+Jawab HANYA dengan satu objek JSON valid (tanpa teks lain, tanpa markdown) yang sesuai skema ini:
+${JSON.stringify(schema)}`;
+  let pakaiFormat = true;
+  let errTerakhir = 'AI tidak merespons';
+
+  for (let coba = 1; coba <= 3; coba++) {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: sistem },
+          { role: 'user', content: isi },
+        ],
+        ...(pakaiFormat ? { response_format: { type: 'json_schema', json_schema: { name: 'hasil', strict: true, schema } } } : {}),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      const pesan = data?.error?.message ?? res.statusText;
+      if (res.status === 401) throw new Error('OPENROUTER_API_KEY tidak valid');
+      if (res.status === 402) throw new Error('Saldo OpenRouter tidak cukup untuk model ini (pakai model :free)');
+      if (res.status === 400 && pakaiFormat && /response_format|json_schema|structured/i.test(pesan)) {
+        pakaiFormat = false; // model tidak mendukung format JSON → andalkan prompt
+        continue;
+      }
+      if (res.status === 404 && /data policy|privacy/i.test(pesan)) {
+        throw new Error('Model gratis diblokir pengaturan privasi OpenRouter. Buka openrouter.ai/settings/privacy lalu izinkan model gratis.');
+      }
+      errTerakhir = res.status === 429 ? 'Batas pemakaian gratis OpenRouter tercapai, coba lagi nanti' : `OpenRouter error (${res.status}): ${pesan}`;
+      if (res.status === 429 || res.status >= 500) {
+        await jeda(3000 * coba);
+        continue;
+      }
+      throw new Error(errTerakhir);
+    }
+
+    const teks: string = data?.choices?.[0]?.message?.content ?? '';
+    try {
+      const hasil = ambilJson(teks) as Record<string, unknown>;
+      const kurang = (schema.required as string[]).filter((k) => !(k in hasil));
+      if (kurang.length) throw new Error(`kolom ${kurang.join(', ')} tidak ada`);
+      return hasil as T;
+    } catch (e) {
+      errTerakhir = `Jawaban AI tidak lengkap (${(e as Error).message}), coba lagi`;
+    }
+  }
+  throw new Error(errTerakhir);
 }
 
 // Pembantu skema: semua properti wajib & tanpa properti tambahan (syarat structured outputs)
@@ -187,6 +227,9 @@ const str = (description: string) => ({ type: 'string', description });
 const arr = (items: unknown, description = '') => ({ type: 'array', items, description });
 
 const potong = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n);
+/** Pastikan nilai berupa array (model gratis kadang mengirim null/string). */
+const daftar = <T = unknown,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const angka = (v: unknown) => daftar(v).map(Number).filter((n) => Number.isInteger(n));
 
 // ---------------------------------------------------------
 // 1) BIMA — Manajer: rencana konten
@@ -237,7 +280,7 @@ ${teksProduk(produk)}`;
 
   const idValid = new Set(produk.map((p) => p.id));
   const batasTutup = tutup ? tutup.toISOString().slice(0, 10) : null;
-  const baris = hasil.tugas
+  const baris = daftar<Record<string, unknown>>(hasil.tugas)
     .filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t.tanggal_tayang)))
     .filter((t) => !batasTutup || String(t.tanggal_tayang) <= batasTutup)
     .slice(0, jumlah)
@@ -245,8 +288,8 @@ ${teksProduk(produk)}`;
       tanggal_tayang: t.tanggal_tayang,
       jam_tayang: /^\d{2}:\d{2}$/.test(String(t.jam_tayang)) ? t.jam_tayang : '19:00',
       tema: potong(t.tema, 120),
-      tujuan: t.tujuan,
-      produk_ids: (t.produk_ids as number[]).filter((id) => idValid.has(id)).slice(0, 3),
+      tujuan: ['kenalan', 'jualan', 'urgensi', 'edukasi'].includes(String(t.tujuan)) ? t.tujuan : 'jualan',
+      produk_ids: angka(t.produk_ids).filter((id) => idValid.has(id)).slice(0, 3),
       brief: potong(t.brief, 600),
     }))
     .filter((t) => t.produk_ids.length > 0);
@@ -287,12 +330,25 @@ Produk yang dibahas (pakai harga persis seperti ini):
 ${teksProduk(terpilih)}
 
 Ketentuan: 3-5 slide. Slide terakhir berisi ajakan memesan lewat link di story. Tulis harga dengan format "Rp" seperti di daftar.${revisi}`;
-  return tanyaAi<Record<string, unknown>>(
+  const n = await tanyaAi<Record<string, unknown>>(
     `${konteksToko(tutup)}\n\nPeranmu: SEKAR, Penulis Naskah. Kamu menulis naskah IG Story yang singkat, jelas dan menjual tanpa berlebihan.`,
     isi,
     schema,
     'medium',
   );
+  const slides = daftar<Record<string, unknown>>(n.slides)
+    .map((x) => ({ judul: potong(x?.judul, 80), isi: potong(x?.isi, 220) }))
+    .filter((x) => x.judul || x.isi);
+  if (slides.length === 0) throw new Error('Naskah dari AI kosong, coba lagi');
+  return {
+    hook: potong(n.hook, 200),
+    slides: slides.slice(0, 6),
+    caption: potong(n.caption, 1500),
+    hashtag: daftar(n.hashtag)
+      .map((h) => potong(h, 40).replace(/\s+/g, ''))
+      .filter(Boolean)
+      .slice(0, 10),
+  };
 }
 
 // ---------------------------------------------------------
@@ -342,13 +398,13 @@ ${teksProduk(terpilih)}${t.status === 'revisi' || t.catatan_revisi ? `\n\nCatata
   const idValid = new Set(terpilih.map((p) => p.id));
   return {
     konsep: potong(hasil.konsep, 300),
-    slides: hasil.slides.slice(0, 6).map((s) => ({
+    slides: daftar<Record<string, unknown>>(hasil.slides).slice(0, 6).map((s) => ({
       tata_letak: TATA_LETAK.includes(String(s.tata_letak)) ? s.tata_letak : 'sampul',
       tema_warna: ['navy', 'emas', 'krem'].includes(String(s.tema_warna)) ? s.tema_warna : 'navy',
       judul: potong(s.judul, 60),
       isi: potong(s.isi, 160),
       badge: potong(s.badge, 24),
-      produk_ids: (s.produk_ids as number[]).filter((id) => idValid.has(id)).slice(0, 3),
+      produk_ids: angka(s.produk_ids).filter((id) => idValid.has(id)).slice(0, 3),
       emoji: potong(s.emoji, 8),
     })),
   };
@@ -383,7 +439,11 @@ Pemilik akan mengunggah sendiri lewat Instagram / Meta Business Suite, jadi buat
     ...hasil,
     tanggal_tayang: /^\d{4}-\d{2}-\d{2}$/.test(String(hasil.tanggal_tayang)) ? hasil.tanggal_tayang : t.tanggal_tayang,
     jam_tayang: /^\d{2}:\d{2}$/.test(String(hasil.jam_tayang)) ? hasil.jam_tayang : t.jam_tayang,
-    teks_stiker_link: potong(hasil.teks_stiker_link, 30),
+    link_tujuan: hasil.link_tujuan === 'beranda' ? 'beranda' : 'katalog',
+    teks_stiker_link: potong(hasil.teks_stiker_link, 30) || 'PESAN DI SINI',
+    stiker_interaktif: potong(hasil.stiker_interaktif, 300),
+    langkah_posting: daftar(hasil.langkah_posting).map((l) => potong(l, 300)).filter(Boolean),
+    balasan_dm: potong(hasil.balasan_dm, 1000),
   };
 }
 
@@ -426,8 +486,13 @@ ${otomatis.length ? `\nPemeriksaan otomatis menemukan:\n- ${otomatis.join('\n- '
     schema,
     'medium',
   );
-  const masalah = [...otomatis, ...hasil.masalah];
-  return { ...hasil, masalah, lolos: hasil.lolos && otomatis.length === 0, skor: Math.min(10, Math.max(1, hasil.skor)) };
+  const masalah = [...otomatis, ...daftar(hasil.masalah).map((m) => potong(m, 300)).filter(Boolean)];
+  return {
+    catatan: potong(hasil.catatan, 500),
+    masalah,
+    lolos: hasil.lolos === true && otomatis.length === 0,
+    skor: Math.min(10, Math.max(1, Math.round(Number(hasil.skor) || 5))),
+  };
 }
 
 // ---------------------------------------------------------
