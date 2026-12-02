@@ -1,44 +1,75 @@
 import { useId } from 'react';
 import { KARYAWAN_AI } from '../../../config/kantorAi';
-import { MEJA, RUPA, suasana, useKantorHidup } from './otakKantor';
+import {
+  KURSI_KERJA,
+  MEJA_MANAJER,
+  MEJA_MEETING,
+  MEJA_SHARING,
+  RUANG_MANAJER,
+  RUANG_MEETING,
+  RUPA,
+  type Ruang,
+  SIMPUL_DENAH,
+  suasana,
+  useKantorHidup,
+  type SinyalRapat,
+} from './otakKantor';
 
 // =========================================================
-// Ruang kantor animasi: karyawan AI duduk, mengetik, dan sesekali
-// berjalan-jalan. Koordinat x = % lebar, y = % tinggi adegan (1000×430).
+// Ruang kantor animasi 2D (cadangan tampilan 3D): ruang manajer, meja sharing,
+// ruang meeting. Koordinat x = % lebar, y = % tinggi adegan (1000×430).
 // =========================================================
 
-function Orang({ nama }: { nama: string }) {
+function Orang({ nama, belakang, duduk }: { nama: string; belakang: boolean; duduk: boolean }) {
   const r = RUPA[nama] ?? RUPA.Bima;
   return (
     <svg viewBox="0 0 40 60" className="block h-full w-full overflow-visible" aria-hidden="true">
-      <ellipse cx="20" cy="58.5" rx="11" ry="2" fill="#000" opacity=".12" />
+      {!duduk && <ellipse cx="20" cy="58.5" rx="11" ry="2" fill="#000" opacity=".12" />}
       <g className="kt-tubuh">
-        <rect className="kt-kaki-k" x="13" y="40" width="6" height="18" rx="3" fill={r.celana} />
-        <rect className="kt-kaki-n" x="21" y="40" width="6" height="18" rx="3" fill={r.celana} />
+        {!duduk && (
+          <>
+            <rect className="kt-kaki-k" x="13" y="40" width="6" height="18" rx="3" fill={r.celana} />
+            <rect className="kt-kaki-n" x="21" y="40" width="6" height="18" rx="3" fill={r.celana} />
+          </>
+        )}
         <rect className="kt-lengan-k" x="5" y="24" width="6" height="15" rx="3" fill={r.baju} />
         <rect className="kt-lengan-n" x="29" y="24" width="6" height="15" rx="3" fill={r.baju} />
         <rect x="9" y="22" width="22" height="22" rx="8" fill={r.baju} />
-        {r.hijab ? (
-          <>
+        {belakang ? (
+          // tampak punggung: rambut/hijab menutup kepala, tanpa wajah
+          r.hijab ? (
             <path d="M9 15 Q8 28 13 29 L27 29 Q32 28 31 15 A11 11 0 0 0 9 15Z" fill={r.hijab} />
-            <ellipse cx="20" cy="15" rx="6.3" ry="7.2" fill={r.kulit} />
-          </>
+          ) : (
+            <>
+              <circle cx="20" cy="14" r="8" fill={r.kulit} />
+              <circle cx="20" cy="13" r="8.4" fill={r.rambut} />
+            </>
+          )
         ) : (
           <>
-            <circle cx="20" cy="12" r="8.6" fill={r.rambut} />
-            <circle cx="20" cy="14.5" r="7.6" fill={r.kulit} />
+            {r.hijab ? (
+              <>
+                <path d="M9 15 Q8 28 13 29 L27 29 Q32 28 31 15 A11 11 0 0 0 9 15Z" fill={r.hijab} />
+                <ellipse cx="20" cy="15" rx="6.3" ry="7.2" fill={r.kulit} />
+              </>
+            ) : (
+              <>
+                <circle cx="20" cy="12" r="8.6" fill={r.rambut} />
+                <circle cx="20" cy="14.5" r="7.6" fill={r.kulit} />
+              </>
+            )}
+            <circle className="kt-mata" cx="17.3" cy="14.5" r="1.05" fill="#1f2937" />
+            <circle className="kt-mata" cx="22.7" cy="14.5" r="1.05" fill="#1f2937" />
+            {r.kacamata && (
+              <g fill="none" stroke="#1f2937" strokeWidth=".8">
+                <circle cx="17.3" cy="14.5" r="2.4" />
+                <circle cx="22.7" cy="14.5" r="2.4" />
+                <path d="M19.7 14.5h0.6" />
+              </g>
+            )}
+            <path d="M17.8 18 Q20 19.8 22.2 18" fill="none" stroke="#7c2d12" strokeWidth=".9" strokeLinecap="round" />
           </>
         )}
-        <circle className="kt-mata" cx="17.3" cy="14.5" r="1.05" fill="#1f2937" />
-        <circle className="kt-mata" cx="22.7" cy="14.5" r="1.05" fill="#1f2937" />
-        {r.kacamata && (
-          <g fill="none" stroke="#1f2937" strokeWidth=".8">
-            <circle cx="17.3" cy="14.5" r="2.4" />
-            <circle cx="22.7" cy="14.5" r="2.4" />
-            <path d="M19.7 14.5h0.6" />
-          </g>
-        )}
-        <path d="M17.8 18 Q20 19.8 22.2 18" fill="none" stroke="#7c2d12" strokeWidth=".9" strokeLinecap="round" />
       </g>
     </svg>
   );
@@ -199,28 +230,47 @@ function Latar({ jam }: { jam: Date }) {
       <rect x="930" y="84" width="28" height="26" fill="#fde68a" transform="rotate(6 944 97)" />
       <rect x="898" y="98" width="24" height="22" fill="#bae6fd" transform="rotate(-5 910 109)" />
 
-      {/* pantry: meja & mesin kopi */}
-      <rect x="860" y="190" width="132" height="46" fill="#cbd5e1" />
-      <rect x="856" y="184" width="140" height="8" rx="2" fill="#94a3b8" />
-      <rect x="905" y="146" width="40" height="40" rx="5" fill="#1f2937" />
-      <rect x="913" y="155" width="24" height="8" rx="2" fill="#334155" />
-      <circle cx="932" cy="159" r="2" fill="#22c55e" />
-      <rect x="919" y="172" width="12" height="12" rx="2" fill="#fff" />
-      <g className="kt-uap" stroke="#94a3b8" strokeWidth="2" fill="none" strokeLinecap="round">
-        <path d="M922 168 q-3 -5 0 -10" />
-        <path d="M928 168 q3 -5 0 -10" />
-      </g>
-      <rect x="962" y="164" width="18" height="22" rx="3" fill="#bfdbfe" />
+      {/* karpet di bawah meja sharing */}
+      <ellipse cx="480" cy="268" rx="230" ry="48" fill="#1e3a8a" opacity=".07" />
 
-      {/* sofa */}
-      <rect x="842" y="330" width="140" height="52" rx="10" fill="#13235b" />
-      <rect x="836" y="350" width="152" height="36" rx="10" fill="#1e3a8a" />
-      <rect x="860" y="342" width="34" height="20" rx="6" fill="#d4af37" />
+      {/* lantai ruang kaca */}
+      <rect x="0" y="167" width={RUANG_MANAJER.x2 * 10} height={(RUANG_MANAJER.y2 - 38.8) * 4.3} fill="#dbe4f0" opacity=".55" />
+      <rect
+        x={RUANG_MEETING.x1 * 10}
+        y="167"
+        width={1000 - RUANG_MEETING.x1 * 10}
+        height={(RUANG_MEETING.y2 - 38.8) * 4.3}
+        fill="#e9dcc0"
+      />
+      {/* dinding kaca samping (tegak lurus ke kamera) */}
+      {[RUANG_MANAJER.x2 * 10, RUANG_MEETING.x1 * 10].map((x) => (
+        <g key={x}>
+          <path d={`M${x} 150 L${x} 284`} stroke="#13235b" strokeWidth="3" />
+          <path d={`M${x - 3} 150 L${x + 3} 150`} stroke="#13235b" strokeWidth="3" />
+        </g>
+      ))}
+
+      {/* pantry kanan depan */}
+      <rect x="935" y="320" width="65" height="95" fill="#cbd5e1" />
+      <rect x="930" y="314" width="70" height="8" rx="2" fill="#94a3b8" />
+      <rect x="945" y="282" width="34" height="34" rx="4" fill="#1f2937" />
+      <circle cx="972" cy="292" r="2" fill="#22c55e" />
+      <rect x="954" y="303" width="10" height="11" rx="2" fill="#fff" />
+      <g className="kt-uap" stroke="#94a3b8" strokeWidth="2" fill="none" strokeLinecap="round">
+        <path d="M957 300 q-3 -5 0 -10" />
+        <path d="M962 300 q3 -5 0 -10" />
+      </g>
+
+      {/* sofa kiri depan (tampak samping) */}
+      <rect x="0" y="335" width="22" height="70" rx="6" fill="#13235b" />
+      <rect x="0" y="352" width="44" height="50" rx="8" fill="#1e3a8a" />
+      <rect x="12" y="342" width="14" height="18" rx="4" fill="#d4af37" />
 
       {/* tanaman */}
       {[
-        [26, 395],
-        [988, 280],
+        [26, 425],
+        [978, 425],
+        [312, 330],
       ].map(([x, y]) => (
         <g key={x}>
           <path d={`M${x} ${y - 20} q-14 -18 -6 -34 q4 16 6 20 q2 -22 12 -30 q2 20 -6 34 q14 -10 18 -8 q-8 14 -24 18z`} fill="#16a34a" />
@@ -231,8 +281,118 @@ function Latar({ jam }: { jam: Date }) {
   );
 }
 
-export default function RuangKantor({ aktif, onPilih }: { aktif: string | null; onPilih: (nama: string) => void }) {
-  const { pos, gelembung, jam } = useKantorHidup(aktif, 0.43);
+/** Dinding kaca depan sebuah ruang (digambar di depan orang di dalamnya), dengan celah pintu. */
+function KacaDepan({ r, label }: { r: Ruang; label: string }) {
+  const kiri = Math.max(0, r.x1);
+  const kanan = Math.min(100, r.x2);
+  const bagian = [
+    [kiri, r.pintu[0]],
+    [r.pintu[1], kanan],
+  ];
+  return (
+    <>
+      {bagian.map(([a, b]) => (
+        <div
+          key={a}
+          className="pointer-events-none absolute border-x-2 border-b-[3px] border-t-[3px] border-navy/80 bg-sky-200/20"
+          style={{ left: `${a}%`, width: `${b - a}%`, top: `${r.y2 - 14}%`, height: '14%', zIndex: r.y2 }}
+        />
+      ))}
+      <span
+        className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-[0.6cqw] font-semibold text-navy shadow-sm"
+        style={{ left: `${(r.pintu[0] + r.pintu[1]) / 2}%`, top: `${r.y2 + 0.8}%`, zIndex: r.y2 + 1, fontSize: 'max(9px, 1cqw)' }}
+      >
+        {label}
+      </span>
+    </>
+  );
+}
+
+/** Meja sharing (tampak depan-atas) dengan laptop setiap kursi. */
+function MejaSharing2D({ aktif }: { aktif: string | null }) {
+  const m = MEJA_SHARING;
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: `${m.x1}%`, width: `${m.x2 - m.x1}%`, top: '53%', height: '13%', zIndex: 62 }}
+    >
+      <svg viewBox="0 0 280 56" preserveAspectRatio="none" className="h-full w-full overflow-visible" aria-hidden="true">
+        <path d="M6 0 H274 L280 30 H0 Z" fill="#c49a6c" />
+        <rect x="0" y="30" width="280" height="7" fill="#8b5e3c" />
+        <rect x="14" y="37" width="7" height="19" fill="#8b5e3c" />
+        <rect x="259" y="37" width="7" height="19" fill="#8b5e3c" />
+        <ellipse cx="140" cy="15" rx="7" ry="4" fill="#e2e8f0" />
+        <circle cx="140" cy="9" r="6" fill="#16a34a" />
+      </svg>
+      {KARYAWAN_AI.filter((k) => k.nama !== 'Bima').map((k) => {
+        const s = SIMPUL_DENAH[KURSI_KERJA[k.nama]];
+        const sisiBelakang = s.y < m.y1;
+        const sibuk = aktif === k.nama;
+        return (
+          <div
+            key={k.nama}
+            className="absolute -translate-x-1/2"
+            style={{
+              left: `${((s.x - m.x1) / (m.x2 - m.x1)) * 100}%`,
+              top: sisiBelakang ? '2%' : '22%',
+              width: '2.6cqw',
+              height: '1.7cqw',
+            }}
+          >
+            {sisiBelakang ? (
+              // punggung laptop (layar menghadap pemakai di belakang meja)
+              <div className="h-full w-full rounded-sm bg-slate-400 shadow-sm" />
+            ) : (
+              <div
+                className={`flex h-full w-full items-center justify-center rounded-sm border-2 border-slate-500 text-[0.9cqw] ${sibuk ? 'kt-layar bg-sky-300' : 'bg-slate-700'}`}
+              >
+                {k.ikon}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function MejaManajer2D({ ikon, aktif }: { ikon: string; aktif: boolean }) {
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: `${MEJA_MANAJER.x}%`, top: '55.5%', width: '12cqw', height: '6cqw', transform: 'translate(-50%, -100%)', zIndex: 55 }}
+    >
+      <Meja ikon={ikon} aktif={aktif} />
+    </div>
+  );
+}
+
+function MejaMeeting2D() {
+  const { x, y, rx, ry } = MEJA_MEETING;
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{ left: `${x - rx}%`, width: `${rx * 2}%`, top: `${y - ry - 1}%`, height: `${(ry + 1) * 2 + 2}%`, zIndex: y }}
+    >
+      <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="h-full w-full" aria-hidden="true">
+        <ellipse cx="50" cy="33" rx="49" ry="24" fill="#94a3b8" />
+        <ellipse cx="50" cy="28" rx="49" ry="24" fill="#f8fafc" stroke="#cbd5e1" />
+        <rect x="30" y="20" width="16" height="10" rx="1" fill="#fde68a" transform="rotate(-8 38 25)" />
+      </svg>
+    </div>
+  );
+}
+
+export default function RuangKantor({
+  aktif,
+  onPilih,
+  rapat,
+}: {
+  aktif: string | null;
+  onPilih: (nama: string) => void;
+  rapat: SinyalRapat;
+}) {
+  const { pos, gelembung, jam } = useKantorHidup(aktif, 0.43, rapat);
 
   return (
     <div className="overflow-x-auto rounded-2xl">
@@ -242,72 +402,56 @@ export default function RuangKantor({ aktif, onPilih }: { aktif: string | null; 
         style={{ containerType: 'inline-size' }}
       >
         <Latar jam={jam} />
-
-        {KARYAWAN_AI.map((k, i) => {
-          const sibuk = aktif === k.nama;
-          return (
-            <button
-              key={`meja-${k.nama}`}
-              type="button"
-              onClick={() => onPilih(k.nama)}
-              title={`${k.nama} — ${k.peran}: ${k.tugas}`}
-              className="absolute"
-              style={{
-                left: `${MEJA[i].x}%`,
-                top: `${MEJA[i].y}%`,
-                width: '12cqw',
-                height: '6cqw',
-                transform: 'translate(-50%, -100%)',
-                zIndex: MEJA[i].y,
-              }}
-            >
-              <Meja ikon={k.ikon} aktif={sibuk} />
-              <span
-                className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded px-[0.5cqw] font-semibold leading-tight ${
-                  sibuk ? 'bg-emas text-navy' : 'bg-navy/85 text-white'
-                }`}
-                style={{ bottom: '0.9cqw', fontSize: 'max(9px, 1.05cqw)' }}
-              >
-                {k.nama}
-              </span>
-            </button>
-          );
-        })}
+        <KacaDepan r={RUANG_MANAJER} label="🧑‍💼 Ruang Manajer" />
+        <KacaDepan r={RUANG_MEETING} label="🤝 Ruang Meeting" />
+        <MejaManajer2D ikon={KARYAWAN_AI[0].ikon} aktif={aktif === 'Bima'} />
+        <MejaSharing2D aktif={aktif} />
+        <MejaMeeting2D />
 
         {KARYAWAN_AI.map((k) => {
           const p = pos[k.nama];
           const sibuk = aktif === k.nama;
-          const teks = sibuk ? '⏳ Sedang bekerja...' : gelembung[k.nama];
+          const duduk = p.mode === 'duduk' || p.mode === 'rapat';
+          const tampilSibuk = sibuk && p.mode === 'duduk';
+          const teks = tampilSibuk ? '⏳ Sedang bekerja...' : gelembung[k.nama];
           return (
             <button
               key={`orang-${k.nama}`}
               type="button"
               onClick={() => onPilih(k.nama)}
               aria-label={`${k.nama}, ${k.peran}`}
-              title={`${k.nama} — ${k.peran}`}
+              title={`${k.nama} — ${k.peran}: ${k.tugas}`}
               className={`kt-orang absolute ${p.mode === 'jalan' ? 'kt-jalan' : p.mode === 'duduk' ? 'kt-duduk' : ''} ${sibuk ? 'kt-sibuk' : ''}`}
               style={{
                 left: `${p.x}%`,
-                top: `${p.y}%`,
+                top: `${p.y + (duduk ? 3 : 0)}%`,
                 width: '4cqw',
                 height: '6cqw',
                 transitionDuration: `${p.dur}s`,
-                zIndex: Math.round(p.y) - (p.mode === 'duduk' ? 1 : 0),
+                zIndex: Math.round(p.y),
               }}
             >
               <div style={{ transform: `scaleX(${p.hadap})` }} className="h-full w-full">
-                <Orang nama={k.nama} />
+                <Orang nama={k.nama} belakang={p.belakang} duduk={duduk} />
               </div>
-              {teks && (
+              <span className="absolute bottom-full left-1/2 mb-[0.3cqw] flex -translate-x-1/2 flex-col items-center gap-[0.3cqw]">
+                {teks && (
+                  <span
+                    className={`kt-gelembung whitespace-nowrap rounded-full px-[0.8cqw] py-[0.25cqw] font-medium shadow ${
+                      tampilSibuk ? 'bg-emas text-navy' : 'bg-white text-gray-700'
+                    }`}
+                    style={{ fontSize: 'max(9px, 1.05cqw)' }}
+                  >
+                    {teks}
+                  </span>
+                )}
                 <span
-                  className={`kt-gelembung absolute bottom-full left-1/2 mb-[0.4cqw] -translate-x-1/2 whitespace-nowrap rounded-full px-[0.8cqw] py-[0.25cqw] font-medium shadow ${
-                    sibuk ? 'bg-emas text-navy' : 'bg-white text-gray-700'
-                  }`}
-                  style={{ fontSize: 'max(9px, 1.05cqw)' }}
+                  className={`whitespace-nowrap rounded px-[0.5cqw] font-bold leading-tight shadow-sm ${sibuk ? 'bg-emas text-navy' : 'bg-navy/85 text-white'}`}
+                  style={{ fontSize: 'max(8px, 0.95cqw)' }}
                 >
-                  {teks}
+                  {k.nama}
                 </span>
-              )}
+              </span>
             </button>
           );
         })}

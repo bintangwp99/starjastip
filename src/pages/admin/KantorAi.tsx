@@ -42,19 +42,26 @@ export default function KantorAi() {
   const [tab, setTab] = useState<'konten' | 'riset' | 'cs' | 'pesanan' | 'analis'>('konten');
   // Nadia/Dimas sedang bekerja (di luar alur konten).
   const [sibukLain, setSibukLain] = useState<string | null>(null);
+  // Sinyal ke ruang kantor: setiap perintah → semua karyawan berkumpul di ruang meeting.
+  const [sinyalRapat, setSinyalRapat] = useState({ ke: 0, aktif: false });
+  const panggilRapat = useCallback((tahan = false) => setSinyalRapat((r) => ({ ke: r.ke + 1, aktif: tahan })), []);
+  const selesaiRapat = useCallback(() => setSinyalRapat((r) => ({ ...r, aktif: false })), []);
 
   const sibukNadia = useCallback((b: boolean) => {
     setSibukLain(b ? 'Nadia' : null);
+    if (b) panggilRapat();
     if (!b) setSegarkanModel((n) => n + 1);
-  }, []);
+  }, [panggilRapat]);
   const sibukPutri = useCallback((b: boolean) => {
     setSibukLain(b ? 'Putri' : null);
+    if (b) panggilRapat();
     if (!b) setSegarkanModel((n) => n + 1);
-  }, []);
+  }, [panggilRapat]);
   const sibukDimas = useCallback((b: boolean) => {
     setSibukLain(b ? 'Dimas' : null);
+    if (b) panggilRapat();
     if (!b) setSegarkanModel((n) => n + 1);
-  }, []);
+  }, [panggilRapat]);
   const pilihKaryawan = useCallback((nama: string) => {
     const ruang: Record<string, typeof tab> = { Putri: 'riset', Nadia: 'cs', Rani: 'pesanan', Dimas: 'analis' };
     setTab(ruang[nama] ?? 'konten');
@@ -89,6 +96,7 @@ export default function KantorAi() {
   /** Jalankan tim AI untuk tugas-tugas ini sampai semuanya menunggu persetujuan. */
   async function jalankan(ids: string[]) {
     berhenti.current = false;
+    panggilRapat();
     for (const id of ids) {
       // Ambil status terbaru dari database (state halaman bisa tertinggal, mis. setelah minta revisi).
       const { data: awal } = await supabase.from('tugas_konten').select('status').eq('id', id).single();
@@ -125,12 +133,14 @@ export default function KantorAi() {
   async function mintaRencana(e: FormEvent) {
     e.preventDefault();
     setRapat(true);
+    panggilRapat(true); // rapat berlangsung sampai Bima selesai menyusun rencana
     setKerja({ karyawan: 'Bima', tugasId: '' });
     const { data, error } = await panggilFungsi<{
       jumlah: number;
       ringkasan: string;
     }>('kantor-ai', { aksi: 'rencana', ...form });
     setRapat(false);
+    selesaiRapat();
     setKerja(null);
     if (error || !data) return toast(error ?? 'Gagal membuat rencana', 'error');
     toast(`Bima menyusun ${data.jumlah} rencana konten`);
@@ -181,7 +191,7 @@ export default function KantorAi() {
       </div>
 
       {/* Ruang kantor animasi — klik karyawan untuk membuka ruang kerjanya */}
-      <KantorHidup aktif={kerja?.karyawan ?? sibukLain} onPilih={pilihKaryawan} />
+      <KantorHidup aktif={kerja?.karyawan ?? sibukLain} onPilih={pilihKaryawan} rapat={sinyalRapat} />
       <div className="flex flex-wrap gap-2">
         {KARYAWAN_AI.map((k) => {
           const aktif = kerja?.karyawan === k.nama || sibukLain === k.nama;

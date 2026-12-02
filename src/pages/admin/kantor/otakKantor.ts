@@ -2,18 +2,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { KARYAWAN_AI } from '../../../config/kantorAi';
 
 // =========================================================
-// "Otak" ruang kantor: siapa duduk, siapa berjalan ke mana, siapa bicara.
+// "Otak" ruang kantor: denah, rute jalan, rapat, obrolan.
 // Dipakai tampilan 2D (RuangKantor) maupun 3D (Kantor3D).
-// Koordinat denah: x = 0..100 (kiri→kanan), y = 38..100 (dinding belakang→depan).
+//
+// Koordinat denah: x (kiri→kanan, ±0..100), y (dinding belakang 40 → depan 96).
+// Dunia 3D: X = (x-50)·0.2, Z = (y-40)·0.25.
+//
+//  ┌───────────────┬──────── jendela ────────┬────────────────┐
+//  │ RUANG MANAJER │                          │  RUANG MEETING │
+//  │  (Bima)       │   ▣ meja sharing ▣       │   ( meja oval) │
+//  └──────pintu────┘                          └────pintu───────┘
+//   sofa            ─────────── lorong ───────────       pantry
 // =========================================================
 
-export type Mode = 'duduk' | 'jalan' | 'singgah';
+export type Mode = 'duduk' | 'rapat' | 'jalan' | 'singgah';
 export interface Posisi {
   x: number;
   y: number;
   dur: number; // detik untuk berjalan ke titik ini
-  mode: Mode;
-  hadap: 1 | -1;
+  mode: Mode; // duduk = di meja kerja (mengetik) · rapat = duduk santai (meeting/sofa)
+  hadap: 1 | -1; // 2D: menghadap kanan/kiri
+  sudut: number; // 3D: arah hadap saat diam (0 = ke kamera, π = ke dinding belakang)
+  belakang: boolean; // 2D: tampak punggung
 }
 export interface Titik {
   x: number;
@@ -22,28 +32,208 @@ export interface Titik {
 
 export const NAMA = KARYAWAN_AI.map((k) => k.nama as string);
 
-export const MEJA: Titik[] = [
-  { x: 12, y: 62 },
-  { x: 29, y: 62 },
-  { x: 46, y: 62 },
-  { x: 63, y: 62 },
-  { x: 12, y: 90 },
-  { x: 29, y: 90 },
-  { x: 46, y: 90 },
-  { x: 63, y: 90 },
-];
-export const kursi = (i: number): Titik => ({ x: MEJA[i].x + 3, y: MEJA[i].y - 6 });
-const celah = (i: number) => MEJA[i].x + 8.5; // lorong di kanan meja
-const lorongY = (i: number) => MEJA[i].y + 5;
+// ---------------------------------------------------------
+// Denah
+// ---------------------------------------------------------
+export interface Ruang {
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+  pintu: [number, number];
+}
+export const RUANG_MANAJER: Ruang = { x1: -5, x2: 26, y1: 40, y2: 66, pintu: [18, 24] };
+export const RUANG_MEETING: Ruang = { x1: 70, x2: 105, y1: 40, y2: 66, pintu: [74, 80] };
+export const MEJA_SHARING = { x1: 34, x2: 62, y1: 58, y2: 66 };
+export const MEJA_MANAJER: Titik = { x: 12, y: 52 };
+export const MEJA_MEETING = { x: 84, y: 53, rx: 5.5, ry: 4 };
+export const SOFA = { x: 1, y: 86 };
+export const PANTRY = { x: 96, y: 86 };
 
-const TUJUAN: (Titik & { via: number; teks: string[] })[] = [
-  { x: 91, y: 58, via: 76, teks: ['☕ Ngopi dulu', '☕ Kopi Arab enak nih'] },
-  { x: 81, y: 47, via: 76, teks: ['📝 Cek papan rencana', '📌 Tempel ide baru'] },
-  { x: 37.5, y: 45, via: 37.5, teks: ['🏙️ Burj Khalifa cerah hari ini', '✈️ Pesawat jastip lewat!'] },
-  { x: 54.5, y: 45, via: 54.5, teks: ['🌇 Pemandangannya bagus', '🛫 Kapan terbang lagi ya'] },
-  { x: 90, y: 88, via: 76, teks: ['😌 Rehat sebentar', '🧘 Tarik napas dulu'] },
-];
+const RAPAT_RX = 8.5;
+const RAPAT_RY = 6.5;
+const sudutRapat = (i: number) => Math.PI / 2 + (i * Math.PI) / 4; // 0 = depan, 4 = belakang
 
+/** Arah hadap 3D dari titik a ke titik b. */
+export const sudutKe = (a: Titik, b: Titik) => Math.atan2((b.x - a.x) * 0.2, (b.y - a.y) * 0.25);
+
+const SIMPUL: Record<string, Titik> = {
+  // lorong depan
+  k0: { x: 9, y: 76 },
+  k1: { x: 21, y: 76 },
+  k2: { x: 30, y: 76 },
+  k3: { x: 41, y: 76 },
+  k4: { x: 48, y: 76 },
+  k5: { x: 55, y: 76 },
+  k6: { x: 66, y: 76 },
+  k7: { x: 77, y: 76 },
+  k8: { x: 86, y: 76 },
+  // ruang manajer
+  dm: { x: 21, y: 70 },
+  mi: { x: 21, y: 61 },
+  mb: { x: 22, y: 47 },
+  kb: { x: 12, y: 47 }, // kursi Bima
+  // meja sharing
+  tl: { x: 30, y: 62 },
+  tr: { x: 66, y: 62 },
+  bl: { x: 30, y: 49 },
+  br: { x: 66, y: 49 },
+  b1: { x: 37.5, y: 49 },
+  b2: { x: 44.5, y: 49 },
+  b3: { x: 51.5, y: 49 },
+  b4: { x: 58.5, y: 49 },
+  s1: { x: 37.5, y: 54 },
+  s2: { x: 44.5, y: 54 },
+  s3: { x: 51.5, y: 54 },
+  s4: { x: 58.5, y: 54 },
+  f1: { x: 41, y: 70 },
+  f2: { x: 48, y: 70 },
+  f3: { x: 55, y: 70 },
+  // tempat singgah
+  w1: { x: 40, y: 44 },
+  w2: { x: 56, y: 44 },
+  ko: { x: 92, y: 86 },
+  sa: { x: 8, y: 84 },
+  so: SOFA,
+  wb: { x: 91, y: 45 },
+  // ruang meeting
+  dr: { x: 77, y: 70 },
+  ri: { x: 77, y: 61 },
+};
+// Lingkar di sekitar meja meeting (r0..r7) & kursinya (m0..m7)
+for (let i = 0; i < 8; i++) {
+  const a = sudutRapat(i);
+  SIMPUL[`r${i}`] = { x: MEJA_MEETING.x + 12 * Math.cos(a), y: MEJA_MEETING.y + 9.5 * Math.sin(a) };
+  SIMPUL[`m${i}`] = { x: MEJA_MEETING.x + RAPAT_RX * Math.cos(a), y: MEJA_MEETING.y + RAPAT_RY * Math.sin(a) };
+}
+export const SIMPUL_DENAH = SIMPUL;
+
+const SISI: [string, string][] = [
+  ['k0', 'k1'],
+  ['k1', 'k2'],
+  ['k2', 'k3'],
+  ['k3', 'k4'],
+  ['k4', 'k5'],
+  ['k5', 'k6'],
+  ['k6', 'k7'],
+  ['k7', 'k8'],
+  ['k1', 'dm'],
+  ['dm', 'mi'],
+  ['mi', 'mb'],
+  ['mb', 'kb'],
+  ['k2', 'tl'],
+  ['tl', 'bl'],
+  ['k6', 'tr'],
+  ['tr', 'br'],
+  ['bl', 'b1'],
+  ['b1', 'b2'],
+  ['b2', 'b3'],
+  ['b3', 'b4'],
+  ['b4', 'br'],
+  ['b1', 's1'],
+  ['b2', 's2'],
+  ['b3', 's3'],
+  ['b4', 's4'],
+  ['k3', 'f1'],
+  ['k4', 'f2'],
+  ['k5', 'f3'],
+  ['b1', 'w1'],
+  ['b4', 'w2'],
+  ['k8', 'ko'],
+  ['k0', 'sa'],
+  ['sa', 'so'],
+  ['k7', 'dr'],
+  ['dr', 'ri'],
+  ['ri', 'r0'],
+  ['ri', 'r1'],
+  ['r5', 'wb'],
+];
+for (let i = 0; i < 8; i++) {
+  SISI.push([`r${i}`, `r${(i + 1) % 8}`]);
+  SISI.push([`r${i}`, `m${i}`]);
+}
+
+const TETANGGA: Record<string, string[]> = {};
+for (const [a, b] of SISI) {
+  (TETANGGA[a] ??= []).push(b);
+  (TETANGGA[b] ??= []).push(a);
+}
+const jarak = (a: Titik, b: Titik) => Math.hypot(a.x - b.x, (a.y - b.y) * 1.25);
+
+/** Rute terpendek antar-simpul (Dijkstra kecil). Hasil tanpa simpul awal. */
+export function cariRute(dari: string, ke: string): string[] {
+  if (dari === ke) return [];
+  const dist: Record<string, number> = { [dari]: 0 };
+  const asal: Record<string, string> = {};
+  const sisa = new Set(Object.keys(SIMPUL));
+  while (sisa.size) {
+    let u = '';
+    for (const s of sisa) if (dist[s] !== undefined && (u === '' || dist[s] < dist[u])) u = s;
+    if (!u || u === ke) break;
+    sisa.delete(u);
+    for (const v of TETANGGA[u] ?? []) {
+      const d = dist[u] + jarak(SIMPUL[u], SIMPUL[v]);
+      if (dist[v] === undefined || d < dist[v]) {
+        dist[v] = d;
+        asal[v] = u;
+      }
+    }
+  }
+  if (dist[ke] === undefined) return [ke];
+  const rute: string[] = [];
+  for (let s = ke; s !== dari; s = asal[s]) rute.unshift(s);
+  return rute;
+}
+
+// ---------------------------------------------------------
+// Tempat duduk
+// ---------------------------------------------------------
+export const KURSI_KERJA: Record<string, string> = {
+  Bima: 'kb',
+  Sekar: 's1',
+  Arka: 's2',
+  Laras: 's3',
+  Nadia: 's4',
+  Dimas: 'f1',
+  Putri: 'f2',
+  Rani: 'f3',
+};
+const KURSI_RAPAT: Record<string, string> = {
+  Bima: 'm4', // kepala rapat, menghadap tim
+  Laras: 'm1',
+  Arka: 'm2',
+  Sekar: 'm3',
+  Nadia: 'm5',
+  Dimas: 'm6',
+  Putri: 'm7',
+  Rani: 'm0',
+};
+/** Simpul untuk menghampiri meja seseorang (berdiri di belakang/dekat kursinya). */
+const DEKAT_KURSI: Record<string, string> = { kb: 'mb', s1: 'b1', s2: 'b2', s3: 'b3', s4: 'b4', f1: 'k3', f2: 'k4', f3: 'k5' };
+
+/** Arah hadap saat tiba di suatu simpul. */
+function sikap(id: string): Pick<Posisi, 'sudut' | 'hadap' | 'belakang'> {
+  const p = SIMPUL[id];
+  let sudut = 0;
+  if (/^f\d$/.test(id) || id === 'w1' || id === 'w2' || id === 'wb') sudut = Math.PI;
+  else if (id === 'ko') sudut = Math.PI / 2;
+  else if (id === 'so') sudut = Math.PI / 2;
+  else if (/^m\d$/.test(id)) sudut = sudutKe(p, MEJA_MEETING);
+  const belakang = Math.cos(sudut) < -0.2;
+  const hadap: 1 | -1 = Math.sin(sudut) < -0.1 ? -1 : 1;
+  return { sudut, hadap, belakang };
+}
+
+// ---------------------------------------------------------
+// Kalimat
+// ---------------------------------------------------------
+const SINGGAH: Record<string, string[]> = {
+  w1: ['🏙️ Burj Khalifa cerah hari ini', '✈️ Pesawat jastip lewat!'],
+  w2: ['🌇 Pemandangannya bagus', '🛫 Kapan terbang lagi ya'],
+  ko: ['☕ Ngopi dulu', '☕ Kopi Arab enak nih'],
+  so: ['😌 Rehat sebentar', '🧘 Tarik napas dulu'],
+  wb: ['📝 Cek papan rencana', '📌 Tempel ide baru'],
+};
 const OBROLAN: Record<string, string[]> = {
   Bima: ['Target minggu ini 7 story 💪', 'Tim, cek rencana ya!', 'Harga wajib sesuai katalog ✅'],
   Sekar: ['Hook-nya harus nendang ✍️', 'Caption pendek aja', 'Kata-kata yang hangat 🤍'],
@@ -56,6 +246,17 @@ const OBROLAN: Record<string, string[]> = {
 };
 const BALASAN = ['Oke, siap! 👍', 'Boleh, sini lihat 👀', 'Mantap 🔥', 'Nanti aku kabari ya'];
 const KUNJUNGAN = ['Diskusi bentar ya 🗣️', 'Lihat hasilnya dong 👀', 'Mau titip kopi? ☕'];
+const BUKA_RAPAT = ['Tim, ada perintah baru dari Bos! 📋', 'Kumpul sebentar ya, ada tugas! 📋'];
+const DALAM_RAPAT = [
+  'Siap, Pak Bima! 🫡',
+  'Saya catat ✍️',
+  'Ide bagus 💡',
+  'Bisa, langsung jalan!',
+  'Oke, paham 👍',
+  'Aman, serahkan ke saya',
+];
+const BIMA_RAPAT = ['Fokus ke kualitas ya ✅', 'Harga ambil dari katalog!', 'Ada pertanyaan, tim?', 'Menyusun rencana... 🗓️'];
+const TUTUP_RAPAT = ['Oke, bubar! Semangat 💪', 'Rapat selesai, gas! 🚀'];
 
 /** Penampilan tiap karyawan. */
 export const RUPA: Record<string, { kulit: string; rambut: string; baju: string; celana: string; hijab?: string; kacamata?: boolean }> = {
@@ -79,24 +280,45 @@ export function suasana(jam: Date) {
 
 export const kurangiGerak = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** Perintah rapat dari halaman: `ke` naik = panggil rapat; `aktif` = tahan rapat sampai selesai. */
+export interface SinyalRapat {
+  ke: number;
+  aktif: boolean;
+}
+
 const acak = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const KECEPATAN = 12; // satuan denah per detik
+const LAMA_RAPAT_MIN = 6000;
+
+function posisiAwal(): Record<string, Posisi> {
+  return Object.fromEntries(
+    NAMA.map((n) => {
+      const id = KURSI_KERJA[n];
+      return [n, { ...SIMPUL[id], dur: 0, mode: 'duduk', ...sikap(id) } as Posisi];
+    }),
+  );
+}
 
 /**
  * @param skalaY bobot sumbu depan-belakang saat menghitung lama berjalan
  *               (2D: 0.43 karena perspektif, 3D: 1.25 sesuai skala dunia).
  */
-export function useKantorHidup(aktif: string | null, skalaY: number) {
-  const awal = () => Object.fromEntries(NAMA.map((n, i) => [n, { ...kursi(i), dur: 0, mode: 'duduk', hadap: 1 } as Posisi]));
-  const [pos, setPos] = useState<Record<string, Posisi>>(awal);
+export function useKantorHidup(aktif: string | null, skalaY: number, rapat: SinyalRapat) {
+  const [pos, setPos] = useState<Record<string, Posisi>>(posisiAwal);
   const [gelembung, setGelembung] = useState<Record<string, string | null>>({});
   const [jam, setJam] = useState(() => new Date());
+  const [fase, setFase] = useState<null | 'kumpul' | 'rapat'>(null);
   const posRef = useRef(pos);
+  const lokasi = useRef<Record<string, string>>({ ...KURSI_KERJA });
   const timer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const timerGelembung = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const kembali = useRef<Record<string, Titik[]>>({});
+  const faseRef = useRef(fase);
+  faseRef.current = fase;
   const aktifRef = useRef(aktif);
   aktifRef.current = aktif;
+  const rapatAktif = useRef(rapat.aktif);
+  rapatAktif.current = rapat.aktif;
+  const tiba = useRef(new Set<string>());
 
   const ubah = useCallback((n: string, p: Partial<Posisi>) => {
     posRef.current = { ...posRef.current, [n]: { ...posRef.current[n], ...p } };
@@ -109,17 +331,21 @@ export function useKantorHidup(aktif: string | null, skalaY: number) {
     if (teks) timerGelembung.current[n] = setTimeout(() => setGelembung((g) => ({ ...g, [n]: null })), lama);
   }, []);
 
-  const jalankanRute = useCallback(
-    (n: string, rute: Titik[], selesai: () => void) => {
+  /** Jalan ke simpul tujuan lewat rute denah, lalu panggil `selesai`. */
+  const jalanKe = useCallback(
+    (n: string, tujuan: string, selesai: () => void) => {
       clearTimeout(timer.current[n]);
+      const rute = cariRute(lokasi.current[n], tujuan);
       let i = 0;
       const langkah = () => {
         if (i >= rute.length) return selesai();
-        const t = rute[i++];
+        const id = rute[i++];
+        const t = SIMPUL[id];
         const p = posRef.current[n];
         const dur = Math.hypot(t.x - p.x, (t.y - p.y) * skalaY) / KECEPATAN;
         const hadap = t.x < p.x - 0.1 ? -1 : t.x > p.x + 0.1 ? 1 : p.hadap;
-        ubah(n, { x: t.x, y: t.y, dur, mode: 'jalan', hadap });
+        lokasi.current[n] = id;
+        ubah(n, { x: t.x, y: t.y, dur, mode: 'jalan', hadap, belakang: t.y < p.y - 0.5 });
         timer.current[n] = setTimeout(langkah, dur * 1000 + 40);
       };
       langkah();
@@ -127,63 +353,92 @@ export function useKantorHidup(aktif: string | null, skalaY: number) {
     [ubah, skalaY],
   );
 
-  const pulang = useCallback(
+  const keMeja = useCallback(
     (n: string) => {
-      const rute = kembali.current[n];
-      if (!rute) return;
-      jalankanRute(n, rute, () => {
-        delete kembali.current[n];
-        ubah(n, { mode: 'duduk', hadap: 1, dur: 0 });
-      });
+      const id = KURSI_KERJA[n];
+      jalanKe(n, id, () => ubah(n, { mode: 'duduk', dur: 0, ...sikap(id) }));
     },
-    [jalankanRute, ubah],
+    [jalanKe, ubah],
   );
 
   const jalanJalan = useCallback(
     (n: string) => {
-      const i = NAMA.indexOf(n);
-      let t: Titik & { via: number };
+      let tujuan: string;
       let teks: string;
       let dikunjungi: string | null = null;
-      if (Math.random() < 0.35) {
+      if (Math.random() < 0.3) {
         dikunjungi = acak(NAMA.filter((x) => x !== n));
-        const j = NAMA.indexOf(dikunjungi);
-        t = { x: MEJA[j].x + 0.5, y: lorongY(j) - 0.5, via: celah(j) };
+        tujuan = DEKAT_KURSI[KURSI_KERJA[dikunjungi]];
         teks = acak(KUNJUNGAN);
       } else {
-        const tj = acak(TUJUAN);
-        t = tj;
-        teks = acak(tj.teks);
+        tujuan = acak(Object.keys(SINGGAH));
+        teks = acak(SINGGAH[tujuan]);
       }
-      const ly = lorongY(i);
-      const gx = celah(i);
-      const pergi = [
-        { x: gx, y: kursi(i).y },
-        { x: gx, y: ly },
-        { x: t.via, y: ly },
-        { x: t.via, y: t.y },
-        { x: t.x, y: t.y },
-      ];
-      kembali.current[n] = [...pergi.slice(0, -1).reverse(), kursi(i)];
-      jalankanRute(n, pergi, () => {
-        ubah(n, { mode: 'singgah', dur: 0 });
+      jalanKe(n, tujuan, () => {
+        const tamu = dikunjungi;
+        const arah = tamu ? { sudut: sudutKe(SIMPUL[tujuan], SIMPUL[KURSI_KERJA[tamu]]), belakang: false } : sikap(tujuan);
+        ubah(n, { mode: tujuan === 'so' ? 'rapat' : 'singgah', dur: 0, ...arah });
         bicara(n, teks, 3000);
-        if (dikunjungi && posRef.current[dikunjungi].mode === 'duduk' && aktifRef.current !== dikunjungi) {
-          const d = dikunjungi;
-          setTimeout(() => bicara(d, acak(BALASAN), 2400), 1300);
+        if (tamu && posRef.current[tamu].mode === 'duduk' && aktifRef.current !== tamu) {
+          setTimeout(() => faseRef.current === null && bicara(tamu, acak(BALASAN), 2400), 1300);
         }
-        timer.current[n] = setTimeout(() => pulang(n), 3600 + Math.random() * 2400);
+        timer.current[n] = setTimeout(() => keMeja(n), 3600 + Math.random() * 2400);
       });
     },
-    [jalankanRute, ubah, bicara, pulang],
+    [jalanKe, ubah, bicara, keMeja],
   );
 
-  // Siklus kantor: jalan-jalan & obrolan. Mati jika pengguna memilih "kurangi gerakan".
+  // ---- Rapat ----
+  const bubarkan = useCallback(() => {
+    setFase(null);
+    faseRef.current = null;
+    bicara('Bima', acak(TUTUP_RAPAT), 2500);
+    const urut = [...NAMA].sort((a, b) => (a === aktifRef.current ? -1 : b === aktifRef.current ? 1 : 0));
+    urut.forEach((n, i) => {
+      timer.current[n] = setTimeout(() => keMeja(n), 900 + i * 450);
+    });
+  }, [bicara, keMeja]);
+
+  const cekBubar = useCallback(() => {
+    if (faseRef.current !== 'rapat') return;
+    if (rapatAktif.current) {
+      setTimeout(cekBubar, 1500);
+      return;
+    }
+    bubarkan();
+  }, [bubarkan]);
+
+  useEffect(() => {
+    if (!rapat.ke) return;
+    setFase('kumpul');
+    faseRef.current = 'kumpul';
+    tiba.current.clear();
+    NAMA.forEach((n, i) => {
+      clearTimeout(timer.current[n]);
+      bicara(n, null);
+      timer.current[n] = setTimeout(() => {
+        const kursiRapat = KURSI_RAPAT[n];
+        jalanKe(n, kursiRapat, () => {
+          ubah(n, { mode: 'rapat', dur: 0, ...sikap(kursiRapat) });
+          tiba.current.add(n);
+          if (n === 'Bima') bicara(n, acak(BUKA_RAPAT), 3500);
+          if (tiba.current.size === NAMA.length && faseRef.current === 'kumpul') {
+            setFase('rapat');
+            faseRef.current = 'rapat';
+            setTimeout(cekBubar, LAMA_RAPAT_MIN);
+          }
+        });
+      }, i * 150);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rapat.ke]);
+
+  // ---- Siklus kantor: jalan-jalan & obrolan ----
   useEffect(() => {
     const jamTik = setInterval(() => setJam(new Date()), 30_000);
     if (kurangiGerak()) return () => clearInterval(jamTik);
     const jalan = setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || faseRef.current) return;
       const p = posRef.current;
       const keluar = Object.values(p).filter((x) => x.mode !== 'duduk').length;
       if (keluar >= 2 || Math.random() > 0.55) return;
@@ -192,13 +447,19 @@ export function useKantorHidup(aktif: string | null, skalaY: number) {
     }, 2600);
     const ngobrol = setInterval(() => {
       if (document.hidden) return;
+      if (faseRef.current === 'rapat') {
+        const n = Math.random() < 0.35 ? 'Bima' : acak(NAMA.filter((x) => x !== 'Bima'));
+        bicara(n, acak(n === 'Bima' ? BIMA_RAPAT : DALAM_RAPAT), 2600);
+        return;
+      }
+      if (faseRef.current) return;
       const p = posRef.current;
       const calon = Object.keys(p).filter((n) => p[n].mode === 'duduk' && n !== aktifRef.current);
       if (calon.length && Math.random() < 0.7) {
         const n = acak(calon);
         bicara(n, acak(OBROLAN[n] ?? ['...']));
       }
-    }, 4200);
+    }, 3000);
     const t = timer.current;
     const tg = timerGelembung.current;
     return () => {
@@ -210,15 +471,12 @@ export function useKantorHidup(aktif: string | null, skalaY: number) {
     };
   }, [jalanJalan, bicara]);
 
-  // Karyawan yang mendapat tugas segera kembali ke mejanya.
+  // Karyawan yang mendapat tugas (di luar rapat) segera kembali ke mejanya.
   useEffect(() => {
-    if (!aktif || !posRef.current[aktif]) return;
+    if (!aktif || !posRef.current[aktif] || faseRef.current) return;
     bicara(aktif, null);
-    if (posRef.current[aktif].mode !== 'duduk') {
-      clearTimeout(timer.current[aktif]);
-      pulang(aktif);
-    }
-  }, [aktif, pulang, bicara]);
+    if (posRef.current[aktif].mode !== 'duduk') keMeja(aktif);
+  }, [aktif, keMeja, bicara]);
 
-  return { pos, gelembung, jam };
+  return { pos, gelembung, jam, fase };
 }

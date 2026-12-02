@@ -3,10 +3,28 @@ import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { KARYAWAN_AI } from '../../../config/kantorAi';
-import { kursi, MEJA, RUPA, suasana, useKantorHidup, type Posisi } from './otakKantor';
+import {
+  KURSI_KERJA,
+  MEJA_MANAJER,
+  MEJA_MEETING,
+  MEJA_SHARING,
+  PANTRY,
+  RUANG_MANAJER,
+  RUANG_MEETING,
+  RUPA,
+  type Ruang,
+  SIMPUL_DENAH,
+  SOFA,
+  suasana,
+  sudutKe,
+  useKantorHidup,
+  type Posisi,
+  type SinyalRapat,
+} from './otakKantor';
 
 // =========================================================
-// Ruang kantor 3D (Three.js lewat React Three Fiber).
+// Ruang kantor 3D (Three.js lewat React Three Fiber): ruang manajer,
+// meja sharing, ruang meeting (tim berkumpul saat ada perintah), pantry & sofa.
 // Denah (x 0..100, y 38..100) → dunia: X = (x-50)·0.2, Z = (y-40)·0.25.
 // Semua bentuk dibuat dari geometri dasar — tanpa file model/tekstur luar.
 // =========================================================
@@ -73,8 +91,9 @@ function Karakter({
   // Gerak: dari posisi sekarang ke target dalam p.dur detik (selaras dengan jadwal di useKantorHidup).
   const gerak = useRef({ dari: new THREE.Vector3(keX(p.x), 0, keZ(p.y)), ke: new THREE.Vector3(keX(p.x), 0, keZ(p.y)), mulai: 0, dur: 0 });
   const sekarang = useRef(new THREE.Vector3(keX(p.x), 0, keZ(p.y)));
-  const arah = useRef(0);
-  const rapat = useRef(p.mode === 'duduk' ? 1 : 0); // 1 = kursi digeser mendekat ke meja
+  const arah = useRef(p.sudut);
+  const dudukRef = useRef(p.mode === 'duduk' || p.mode === 'rapat' ? 1 : 0);
+  const majuRef = useRef(p.mode === 'duduk' ? 1 : 0);
 
   useEffect(() => {
     const g = gerak.current;
@@ -92,43 +111,50 @@ function Karakter({
     sekarang.current.lerpVectors(g.dari, g.ke, k);
     const geser = sekarang.current.clone().sub(lama);
     const berjalan = p.mode === 'jalan' && k < 1 && geser.lengthSq() > 1e-8;
+    const duduk = p.mode === 'duduk' || p.mode === 'rapat';
 
-    // Arah hadap
-    let tujuanArah = arah.current;
-    if (berjalan) tujuanArah = Math.atan2(geser.x, geser.z);
-    else if (p.mode === 'duduk')
-      tujuanArah = 0; // menghadap kamera (ke depan meja)
-    else if (p.mode === 'singgah') tujuanArah = Math.PI; // melihat ke depan tujuan
+    // Arah hadap: arah jalan, atau arah tempat duduk/singgah.
+    const tujuanArah = berjalan ? Math.atan2(geser.x, geser.z) : p.sudut;
     let selisih = tujuanArah - arah.current;
     selisih = Math.atan2(Math.sin(selisih), Math.cos(selisih));
     arah.current += selisih * Math.min(1, delta * 8);
 
-    const duduk = p.mode === 'duduk';
-    rapat.current += ((duduk ? 1 : 0) - rapat.current) * Math.min(1, delta * 5);
+    dudukRef.current += ((duduk ? 1 : 0) - dudukRef.current) * Math.min(1, delta * 6);
+    majuRef.current += ((p.mode === 'duduk' ? 1 : 0) - majuRef.current) * Math.min(1, delta * 5);
     if (akar.current) {
-      akar.current.position.set(sekarang.current.x, -0.24 * rapat.current, sekarang.current.z + MAJU * rapat.current);
+      const m = MAJU * majuRef.current; // kursi kerja digeser mendekat ke meja
+      akar.current.position.set(
+        sekarang.current.x + Math.sin(p.sudut) * m,
+        -0.24 * dudukRef.current,
+        sekarang.current.z + Math.cos(p.sudut) * m,
+      );
       akar.current.rotation.y = arah.current;
     }
     const ayun = berjalan ? Math.sin(t * 11) : 0;
+    const dd = dudukRef.current;
     if (kakiK.current && kakiN.current) {
-      kakiK.current.rotation.x = duduk ? -Math.PI / 2 : ayun * 0.6;
-      kakiN.current.rotation.x = duduk ? -Math.PI / 2 : -ayun * 0.6;
+      kakiK.current.rotation.x = (-Math.PI / 2) * dd + ayun * 0.6 * (1 - dd);
+      kakiN.current.rotation.x = (-Math.PI / 2) * dd - ayun * 0.6 * (1 - dd);
     }
     if (lenganK.current && lenganN.current) {
-      if (duduk) {
+      if (p.mode === 'duduk') {
         const cepat = sibuk ? 26 : 9;
         lenganK.current.rotation.x = -1.25 + Math.sin(t * cepat) * 0.12;
         lenganN.current.rotation.x = -1.25 + Math.sin(t * cepat + 1.7) * 0.12;
+      } else if (p.mode === 'rapat') {
+        lenganK.current.rotation.x = -0.75 + Math.sin(t * 1.3) * 0.05;
+        lenganN.current.rotation.x = -0.75 + Math.sin(t * 1.3 + 1) * 0.05;
       } else {
         lenganK.current.rotation.x = -ayun * 0.5;
         lenganN.current.rotation.x = ayun * 0.5;
       }
     }
     if (tubuh.current) tubuh.current.position.y = berjalan ? Math.abs(Math.sin(t * 11)) * 0.05 : Math.sin(t * 1.8 + nama.length) * 0.012;
-    if (mata.current) mata.current.scale.y = t % 4.3 < 0.12 ? 0.1 : 1;
+    if (mata.current) mata.current.scale.y = (t + nama.length) % 4.3 < 0.12 ? 0.1 : 1;
   });
 
   const kain = (warna: string) => <meshStandardMaterial color={warna} roughness={0.8} />;
+  const tampilSibuk = sibuk && p.mode === 'duduk';
 
   return (
     <group ref={akar} onClick={klikAman(onPilih)} {...kursorTangan}>
@@ -221,17 +247,27 @@ function Karakter({
         </group>
       </group>
 
-      {(teks || sibuk) && (
-        <Html position={[0, 2.15, 0]} center zIndexRange={[30, 10]} style={{ pointerEvents: 'none' }}>
+      {/* nama di atas kepala + gelembung obrolan */}
+      <Html position={[0, 2.02, 0]} zIndexRange={[30, 10]} style={{ pointerEvents: 'none', transform: 'translate(-50%, -100%)' }}>
+        <div className="flex flex-col items-center gap-1">
+          {(teks || tampilSibuk) && (
+            <span
+              className={`k3-gelembung block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium shadow ${
+                tampilSibuk ? 'bg-emas text-navy' : 'bg-white text-gray-700'
+              }`}
+            >
+              {tampilSibuk ? '⏳ Sedang bekerja...' : teks}
+            </span>
+          )}
           <span
-            className={`k3-gelembung block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium shadow ${
-              sibuk ? 'bg-emas text-navy' : 'bg-white text-gray-700'
+            className={`whitespace-nowrap rounded px-1.5 py-px text-[10px] font-bold leading-tight shadow-sm ${
+              sibuk ? 'bg-emas text-navy' : 'bg-navy/85 text-white'
             }`}
           >
-            {sibuk ? '⏳ Sedang bekerja...' : teks}
+            {nama}
           </span>
-        </Html>
-      )}
+        </div>
+      </Html>
     </group>
   );
 }
@@ -239,16 +275,32 @@ function Karakter({
 // ---------------------------------------------------------
 // Perabot
 // ---------------------------------------------------------
-function Meja({ i, nama, ikon, sibuk, onPilih }: { i: number; nama: string; ikon: string; sibuk: boolean; onPilih: () => void }) {
-  const layar = useRef<THREE.MeshStandardMaterial>(null);
+function Kursi({ di, sudut, warna = '#13235b' }: { di: [number, number]; sudut: number; warna?: string }) {
+  return (
+    <group position={[di[0], 0, di[1]]} rotation={[0, sudut, 0]}>
+      <mesh position={[0, 0.46, 0]} castShadow>
+        <boxGeometry args={[0.5, 0.07, 0.5]} />
+        <meshStandardMaterial color={warna} />
+      </mesh>
+      <mesh position={[0, 0.82, -0.24]} castShadow>
+        <boxGeometry args={[0.5, 0.62, 0.07]} />
+        <meshStandardMaterial color={warna} />
+      </mesh>
+      <mesh position={[0, 0.22, 0]}>
+        <cylinderGeometry args={[0.04, 0.04, 0.44, 8]} />
+        <meshStandardMaterial color="#64748b" />
+      </mesh>
+    </group>
+  );
+}
+
+/** Layar dengan ikon peran; menyala lebih terang saat pemiliknya bekerja. */
+function Layar({ ikon, sibuk, lebar, tinggi }: { ikon: string; sibuk: boolean; lebar: number; tinggi: number }) {
+  const bahan = useRef<THREE.MeshStandardMaterial>(null);
   useFrame(({ clock }) => {
-    if (layar.current) layar.current.emissiveIntensity = sibuk ? 1.1 + Math.sin(clock.elapsedTime * 8) * 0.35 : 0.35;
+    if (bahan.current) bahan.current.emissiveIntensity = sibuk ? 1.1 + Math.sin(clock.elapsedTime * 8) * 0.35 : 0.35;
   });
-  const x = keX(MEJA[i].x);
-  const z = keZ(MEJA[i].y);
-  const kx = keX(kursi(i).x) - x;
-  const kz = keZ(kursi(i).y) - z;
-  const ikonTekstur = useTeksturKanvas(128, 80, (c) => {
+  const tekstur = useTeksturKanvas(128, 80, (c) => {
     c.fillStyle = '#0f172a';
     c.fillRect(0, 0, 128, 80);
     c.font = '44px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
@@ -256,68 +308,208 @@ function Meja({ i, nama, ikon, sibuk, onPilih }: { i: number; nama: string; ikon
     c.textBaseline = 'middle';
     c.fillText(ikon, 64, 44);
   });
-
   return (
-    <group position={[x, 0, z]} onClick={klikAman(onPilih)} {...kursorTangan}>
-      {/* meja */}
-      <RoundedBox args={[2.3, 0.08, 1.3]} radius={0.03} position={[0, 0.76, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color="#b08968" roughness={0.6} />
-      </RoundedBox>
-      <mesh position={[0, 0.38, 0.6]} castShadow receiveShadow>
-        <boxGeometry args={[2.2, 0.72, 0.06]} />
-        <meshStandardMaterial color="#9c6644" />
+    <mesh>
+      <planeGeometry args={[lebar, tinggi]} />
+      <meshStandardMaterial ref={bahan} map={tekstur} emissive={sibuk ? '#7dd3fc' : '#94a3b8'} emissiveMap={tekstur} />
+    </mesh>
+  );
+}
+
+/** Laptop di meja sharing. Layar menghadap pemakainya (arah +Z lokal = arah pemakai). */
+function Laptop({ di, sudut, ikon, sibuk }: { di: [number, number]; sudut: number; ikon: string; sibuk: boolean }) {
+  return (
+    <group position={[di[0], 0.8, di[1]]} rotation={[0, sudut, 0]}>
+      <mesh position={[0, 0.012, 0.05]} castShadow>
+        <boxGeometry args={[0.5, 0.025, 0.34]} />
+        <meshStandardMaterial color="#cbd5e1" />
       </mesh>
-      {[-1.05, 1.05].map((sx) => (
-        <mesh key={sx} position={[sx, 0.38, 0]} castShadow>
-          <boxGeometry args={[0.06, 0.72, 1.2]} />
-          <meshStandardMaterial color="#9c6644" />
+      <group position={[0, 0.02, -0.12]} rotation={[-0.25, 0, 0]}>
+        <mesh position={[0, 0.17, -0.012]} castShadow>
+          <boxGeometry args={[0.5, 0.34, 0.02]} />
+          <meshStandardMaterial color="#94a3b8" />
+        </mesh>
+        <group position={[0, 0.17, 0.001]}>
+          <Layar ikon={ikon} sibuk={sibuk} lebar={0.44} tinggi={0.28} />
+        </group>
+      </group>
+    </group>
+  );
+}
+
+function MejaSharing({ ikon, aktif }: { ikon: Record<string, string>; aktif: string | null }) {
+  const m = MEJA_SHARING;
+  const x = (keX(m.x1) + keX(m.x2)) / 2;
+  const z = (keZ(m.y1) + keZ(m.y2)) / 2;
+  const p = keX(m.x2) - keX(m.x1);
+  const l = keZ(m.y2) - keZ(m.y1);
+  const kursiKerja = Object.entries(KURSI_KERJA).filter(([n]) => n !== 'Bima');
+  return (
+    <group>
+      <RoundedBox args={[p, 0.08, l]} radius={0.04} position={[x, 0.76, z]} castShadow receiveShadow>
+        <meshStandardMaterial color="#c49a6c" roughness={0.55} />
+      </RoundedBox>
+      {[-1, 1].map((sx) => (
+        <mesh key={sx} position={[x + sx * (p / 2 - 0.25), 0.38, z]} castShadow>
+          <boxGeometry args={[0.1, 0.72, l - 0.3]} />
+          <meshStandardMaterial color="#8b5e3c" />
         </mesh>
       ))}
-      {/* monitor (dibuat menghadap penonton agar layar yang menyala terlihat) */}
-      <group position={[-0.5, 0.8, -0.1]} rotation={[0, 0.35, 0]}>
-        <mesh position={[0, 0.12, 0]}>
-          <boxGeometry args={[0.08, 0.24, 0.08]} />
-          <meshStandardMaterial color="#475569" />
-        </mesh>
-        <mesh position={[0, 0.46, 0]} castShadow>
-          <boxGeometry args={[0.8, 0.5, 0.05]} />
-          <meshStandardMaterial color="#1f2937" />
-        </mesh>
-        <mesh position={[0, 0.46, 0.028]}>
-          <planeGeometry args={[0.72, 0.42]} />
-          <meshStandardMaterial ref={layar} map={ikonTekstur} emissive={sibuk ? '#7dd3fc' : '#94a3b8'} emissiveMap={ikonTekstur} />
-        </mesh>
-      </group>
-      {/* keyboard & cangkir */}
-      <mesh position={[kx, 0.81, -0.45]}>
-        <boxGeometry args={[0.55, 0.025, 0.18]} />
+      <mesh position={[x, 0.38, z]}>
+        <boxGeometry args={[p - 0.6, 0.5, 0.06]} />
+        <meshStandardMaterial color="#8b5e3c" />
+      </mesh>
+      {/* tanaman kecil & gelas di tengah meja */}
+      <mesh position={[x, 0.9, z]} castShadow>
+        <cylinderGeometry args={[0.12, 0.1, 0.2, 12]} />
         <meshStandardMaterial color="#e2e8f0" />
       </mesh>
-      <mesh position={[0.95, 0.86, 0.3]} castShadow>
-        <cylinderGeometry args={[0.06, 0.05, 0.13, 12]} />
-        <meshStandardMaterial color="#ffffff" />
+      <mesh position={[x, 1.08, z]}>
+        <icosahedronGeometry args={[0.18, 0]} />
+        <meshStandardMaterial color="#16a34a" flatShading />
       </mesh>
-      {/* kursi */}
-      <group position={[kx, 0, kz + MAJU]}>
-        <mesh position={[0, 0.46, 0]} castShadow>
-          <boxGeometry args={[0.5, 0.07, 0.5]} />
-          <meshStandardMaterial color="#13235b" />
+      {kursiKerja.map(([n, id]) => {
+        const s = SIMPUL_DENAH[id];
+        const belakangMeja = s.y < m.y1; // duduk di sisi belakang, menghadap kamera
+        const sudut = belakangMeja ? 0 : Math.PI;
+        const sx = keX(s.x);
+        const kursiZ = keZ(s.y) + (belakangMeja ? MAJU : -MAJU);
+        const laptopZ = belakangMeja ? keZ(m.y1) + 0.35 : keZ(m.y2) - 0.35;
+        return (
+          <group key={n}>
+            <Kursi di={[sx, kursiZ]} sudut={sudut} />
+            {/* Laptop menghadap pemakai: pemakai di belakang meja → layar menghadap -Z */}
+            <Laptop di={[sx, laptopZ]} sudut={belakangMeja ? Math.PI : 0} ikon={ikon[n]} sibuk={aktif === n} />
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function MejaManajer({ ikon, sibuk }: { ikon: string; sibuk: boolean }) {
+  const x = keX(MEJA_MANAJER.x);
+  const z = keZ(MEJA_MANAJER.y);
+  const kursi = SIMPUL_DENAH[KURSI_KERJA.Bima];
+  return (
+    <group>
+      <group position={[x, 0, z]}>
+        <RoundedBox args={[2.3, 0.08, 1.3]} radius={0.03} position={[0, 0.76, 0]} castShadow receiveShadow>
+          <meshStandardMaterial color="#7f5539" roughness={0.5} />
+        </RoundedBox>
+        <mesh position={[0, 0.38, 0.6]} castShadow receiveShadow>
+          <boxGeometry args={[2.2, 0.72, 0.06]} />
+          <meshStandardMaterial color="#6b4430" />
         </mesh>
-        <mesh position={[0, 0.82, -0.24]} castShadow>
-          <boxGeometry args={[0.5, 0.62, 0.07]} />
-          <meshStandardMaterial color="#13235b" />
+        {[-1.05, 1.05].map((sx) => (
+          <mesh key={sx} position={[sx, 0.38, 0]} castShadow>
+            <boxGeometry args={[0.06, 0.72, 1.2]} />
+            <meshStandardMaterial color="#6b4430" />
+          </mesh>
+        ))}
+        {/* monitor (menghadap penonton agar layar yang menyala terlihat) */}
+        <group position={[-0.5, 0.8, -0.1]} rotation={[0, 0.35, 0]}>
+          <mesh position={[0, 0.12, 0]}>
+            <boxGeometry args={[0.08, 0.24, 0.08]} />
+            <meshStandardMaterial color="#475569" />
+          </mesh>
+          <mesh position={[0, 0.46, 0]} castShadow>
+            <boxGeometry args={[0.8, 0.5, 0.05]} />
+            <meshStandardMaterial color="#1f2937" />
+          </mesh>
+          <group position={[0, 0.46, 0.028]}>
+            <Layar ikon={ikon} sibuk={sibuk} lebar={0.72} tinggi={0.42} />
+          </group>
+        </group>
+        <mesh position={[0.6, 0.86, 0.25]} castShadow>
+          <cylinderGeometry args={[0.06, 0.05, 0.13, 12]} />
+          <meshStandardMaterial color="#ffffff" />
         </mesh>
-        <mesh position={[0, 0.22, 0]}>
-          <cylinderGeometry args={[0.04, 0.04, 0.44, 8]} />
-          <meshStandardMaterial color="#64748b" />
+        <mesh position={[0.3, 0.81, -0.1]}>
+          <boxGeometry args={[0.35, 0.03, 0.25]} />
+          <meshStandardMaterial color="#fef3c7" />
         </mesh>
       </group>
-      {/* papan nama */}
-      <Html position={[0, 0.5, 0.66]} center zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
-        <span
-          className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${sibuk ? 'bg-emas text-navy' : 'bg-navy/85 text-white'}`}
-        >
-          {nama}
+      <Kursi di={[keX(kursi.x), keZ(kursi.y) + MAJU]} sudut={0} warna="#1f2937" />
+    </group>
+  );
+}
+
+function MejaMeeting() {
+  const x = keX(MEJA_MEETING.x);
+  const z = keZ(MEJA_MEETING.y);
+  const kursi = Array.from({ length: 8 }, (_, i) => SIMPUL_DENAH[`m${i}`]);
+  return (
+    <group>
+      <group position={[x, 0, z]} scale={[MEJA_MEETING.rx * 0.2, 1, MEJA_MEETING.ry * 0.25]}>
+        <mesh position={[0, 0.76, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[1, 1, 0.08, 40]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.3} />
+        </mesh>
+      </group>
+      <mesh position={[x, 0.38, z]} castShadow>
+        <cylinderGeometry args={[0.25, 0.35, 0.72, 16]} />
+        <meshStandardMaterial color="#334155" />
+      </mesh>
+      {kursi.map((k, i) => (
+        <Kursi key={i} di={[keX(k.x), keZ(k.y)]} sudut={sudutKe(k, MEJA_MEETING)} warna="#d4af37" />
+      ))}
+    </group>
+  );
+}
+
+/** Dinding kaca dari (x1,z1) ke (x2,z2) di dunia 3D. */
+function Kaca({ dari, ke }: { dari: [number, number]; ke: [number, number] }) {
+  const dx = ke[0] - dari[0];
+  const dz = ke[1] - dari[1];
+  const panjang = Math.hypot(dx, dz);
+  const sudut = Math.atan2(dx, dz) - Math.PI / 2;
+  const cx = (dari[0] + ke[0]) / 2;
+  const cz = (dari[1] + ke[1]) / 2;
+  return (
+    <group position={[cx, 0, cz]} rotation={[0, sudut, 0]}>
+      <mesh position={[0, 1.25, 0]}>
+        <boxGeometry args={[panjang, 2.5, 0.04]} />
+        <meshStandardMaterial color="#bfdbfe" transparent opacity={0.22} roughness={0.1} metalness={0.1} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, 2.5, 0]}>
+        <boxGeometry args={[panjang, 0.05, 0.06]} />
+        <meshStandardMaterial color="#64748b" />
+      </mesh>
+      <mesh position={[0, 0.03, 0]}>
+        <boxGeometry args={[panjang, 0.05, 0.06]} />
+        <meshStandardMaterial color="#64748b" />
+      </mesh>
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[(s * panjang) / 2, 1.25, 0]}>
+          <boxGeometry args={[0.05, 2.5, 0.06]} />
+          <meshStandardMaterial color="#64748b" />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Ruang berdinding kaca: dinding samping (ke tengah kantor) + dinding depan dengan pintu. */
+function RuangKaca({ r, sisi, label }: { r: Ruang; sisi: 'kanan' | 'kiri'; label: string }) {
+  const x1 = keX(r.x1);
+  const x2 = keX(r.x2);
+  const zDepan = keZ(r.y2);
+  const p1 = keX(r.pintu[0]);
+  const p2 = keX(r.pintu[1]);
+  const xSamping = sisi === 'kanan' ? x2 : x1;
+  return (
+    <group>
+      <Kaca dari={[xSamping, 0]} ke={[xSamping, zDepan]} />
+      <Kaca dari={[x1, zDepan]} ke={[p1, zDepan]} />
+      <Kaca dari={[p2, zDepan]} ke={[x2, zDepan]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[(x1 + x2) / 2, 0.004, zDepan / 2]} receiveShadow>
+        <planeGeometry args={[x2 - x1, zDepan]} />
+        <meshStandardMaterial color={sisi === 'kanan' ? '#d9c7a7' : '#d6dde8'} />
+      </mesh>
+      <Html position={[(p1 + p2) / 2, 0.15, zDepan + 0.35]} center zIndexRange={[9, 0]} style={{ pointerEvents: 'none' }}>
+        <span className="whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-navy shadow-sm">
+          {label}
         </span>
       </Html>
     </group>
@@ -346,7 +538,7 @@ function Tanaman({ posisi }: { posisi: [number, number, number] }) {
   );
 }
 
-function Uap() {
+function Uap({ posisi }: { posisi: [number, number, number] }) {
   const g = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
     g.current?.children.forEach((c, i) => {
@@ -356,7 +548,7 @@ function Uap() {
     });
   });
   return (
-    <group ref={g} position={[8.3, 2.05, 2.3]}>
+    <group ref={g} position={posisi}>
       {[0, 1, 2].map((i) => (
         <mesh key={i} position={[(i - 1) * 0.06, 0, 0]}>
           <sphereGeometry args={[0.05, 8, 8]} />
@@ -548,13 +740,13 @@ function Ruangan({ jam }: { jam: Date }) {
   return (
     <group>
       {/* lantai & karpet */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 8]} receiveShadow>
-        <planeGeometry args={[22, 16]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 6.5]} receiveShadow>
+        <planeGeometry args={[22, 13]} />
         <meshStandardMaterial color="#e6d5b8" roughness={0.9} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-2.5, 0.005, 9]} receiveShadow>
-        <circleGeometry args={[7, 48]} />
-        <meshStandardMaterial color="#1e3a8a" transparent opacity={0.08} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-0.4, 0.006, 5.5]} scale={[1.6, 1, 1]} receiveShadow>
+        <circleGeometry args={[3, 48]} />
+        <meshStandardMaterial color="#1e3a8a" transparent opacity={0.1} />
       </mesh>
 
       {/* dinding belakang dengan lubang jendela (X -6.6..6, Y 1.2..3.8) */}
@@ -590,15 +782,15 @@ function Ruangan({ jam }: { jam: Date }) {
       ))}
       {/* dinding samping */}
       {[-11, 11].map((x) => (
-        <mesh key={x} position={[x, 3, 8]} receiveShadow>
-          <boxGeometry args={[0.2, 6, 16]} />
+        <mesh key={x} position={[x, 3, 6.5]} receiveShadow>
+          <boxGeometry args={[0.2, 6, 13]} />
           <meshStandardMaterial color="#efe6d4" />
         </mesh>
       ))}
 
       <Pemandangan malam={malam} senja={senja} />
 
-      {/* papan nama & jam dinding */}
+      {/* papan nama & jam dinding (di ruang manajer) */}
       <mesh position={[-8.9, 3.3, 0.02]}>
         <planeGeometry args={[2.4, 0.9]} />
         <meshBasicMaterial map={papanNama} toneMapped={false} />
@@ -626,56 +818,61 @@ function Ruangan({ jam }: { jam: Date }) {
         </group>
       </group>
 
-      {/* papan rencana */}
+      {/* papan rencana (di ruang meeting) */}
       <mesh position={[8.2, 2.7, 0.02]}>
         <planeGeometry args={[2.8, 1.86]} />
         <meshStandardMaterial map={papanRencana} />
       </mesh>
 
-      {/* pantry: meja & mesin kopi */}
-      <group position={[8.5, 0, 2.5]}>
-        <RoundedBox args={[2.6, 1.0, 1.2]} radius={0.05} position={[0, 0.5, 0]} castShadow receiveShadow>
+      <RuangKaca r={RUANG_MANAJER} sisi="kanan" label="🧑‍💼 Ruang Manajer" />
+      <RuangKaca r={RUANG_MEETING} sisi="kiri" label="🤝 Ruang Meeting" />
+
+      {/* pantry di sisi kanan depan */}
+      <group position={[keX(PANTRY.x) + 0.9, 0, keZ(PANTRY.y)]}>
+        <RoundedBox args={[1.3, 1.0, 3]} radius={0.05} position={[0, 0.5, 0]} castShadow receiveShadow>
           <meshStandardMaterial color="#cbd5e1" />
         </RoundedBox>
         <mesh position={[0, 1.03, 0]}>
-          <boxGeometry args={[2.7, 0.06, 1.3]} />
+          <boxGeometry args={[1.4, 0.06, 3.1]} />
           <meshStandardMaterial color="#94a3b8" />
         </mesh>
-        <mesh position={[-0.2, 1.4, -0.1]} castShadow>
-          <boxGeometry args={[0.6, 0.7, 0.5]} />
+        <mesh position={[0.1, 1.4, -0.4]} castShadow>
+          <boxGeometry args={[0.5, 0.7, 0.6]} />
           <meshStandardMaterial color="#1f2937" />
         </mesh>
-        <mesh position={[-0.2, 1.55, 0.16]}>
+        <mesh position={[-0.16, 1.55, -0.4]}>
           <sphereGeometry args={[0.035, 8, 8]} />
           <meshBasicMaterial color="#22c55e" />
         </mesh>
-        <mesh position={[-0.2, 1.13, 0.2]}>
+        <mesh position={[-0.2, 1.13, -0.4]}>
           <cylinderGeometry args={[0.07, 0.06, 0.14, 12]} />
           <meshStandardMaterial color="#ffffff" />
         </mesh>
-        <mesh position={[0.8, 1.3, 0]}>
+        <mesh position={[0.1, 1.3, 0.7]}>
           <cylinderGeometry args={[0.18, 0.18, 0.5, 14]} />
           <meshStandardMaterial color="#bfdbfe" transparent opacity={0.85} />
         </mesh>
       </group>
-      <Uap />
+      <Uap posisi={[keX(PANTRY.x) + 0.7, 2.05, keZ(PANTRY.y) - 0.4]} />
 
-      {/* sofa */}
-      <group position={[8.4, 0, 12.7]}>
-        <RoundedBox args={[3, 0.45, 1.1]} radius={0.12} position={[0, 0.35, 0]} castShadow receiveShadow>
+      {/* sofa di sisi kiri depan, menghadap ke tengah */}
+      <group position={[keX(SOFA.x) - 0.25, 0, keZ(SOFA.y)]} rotation={[0, Math.PI / 2, 0]}>
+        <RoundedBox args={[3, 0.45, 1.3]} radius={0.12} position={[0, 0.3, 0]} castShadow receiveShadow>
           <meshStandardMaterial color="#1e3a8a" />
         </RoundedBox>
-        <RoundedBox args={[3, 0.8, 0.3]} radius={0.12} position={[0, 0.75, 0.45]} castShadow>
+        <RoundedBox args={[3, 0.85, 0.3]} radius={0.12} position={[0, 0.7, -0.55]} castShadow>
           <meshStandardMaterial color="#13235b" />
         </RoundedBox>
-        <RoundedBox args={[0.6, 0.4, 0.15]} radius={0.06} position={[-0.8, 0.75, 0.25]} rotation={[-0.2, 0, 0]}>
+        <RoundedBox args={[0.6, 0.4, 0.15]} radius={0.06} position={[-0.9, 0.72, -0.35]} rotation={[-0.2, 0, 0]}>
           <meshStandardMaterial color="#d4af37" />
         </RoundedBox>
       </group>
 
-      <Tanaman posisi={[-10.3, 0, 14.5]} />
-      <Tanaman posisi={[10.4, 0, 6]} />
+      <Tanaman posisi={[-10.3, 0, 12.4]} />
+      <Tanaman posisi={[10.3, 0, 13.4]} />
       <Tanaman posisi={[-10.3, 0, 0.8]} />
+      <Tanaman posisi={[10.3, 0, 0.8]} />
+      <Tanaman posisi={[3.3, 0, 7.8]} />
 
       {/* cahaya */}
       <hemisphereLight args={[malam ? '#93a4d6' : '#ffffff', '#c8b089', malam ? 0.7 : 0.85]} />
@@ -691,28 +888,29 @@ function Ruangan({ jam }: { jam: Date }) {
         shadow-camera-bottom={-6}
         shadow-bias={-0.0008}
       />
-      {malam && [-5, 3].map((x) => <pointLight key={x} position={[x, 4.2, 8]} intensity={9} distance={14} color="#ffe4b5" />)}
+      {malam && [-5, 3].map((x) => <pointLight key={x} position={[x, 4.2, 5.5]} intensity={9} distance={14} color="#ffe4b5" />)}
     </group>
   );
 }
 
-export default function Kantor3D({ aktif, onPilih }: { aktif: string | null; onPilih: (nama: string) => void }) {
-  const { pos, gelembung, jam } = useKantorHidup(aktif, SKALA_Y);
+export default function Kantor3D({ aktif, onPilih, rapat }: { aktif: string | null; onPilih: (nama: string) => void; rapat: SinyalRapat }) {
+  const { pos, gelembung, jam } = useKantorHidup(aktif, SKALA_Y, rapat);
   useEffect(() => () => void (document.body.style.cursor = ''), []);
+  const ikon = useMemo(() => Object.fromEntries(KARYAWAN_AI.map((k) => [k.nama, k.ikon])), []);
 
   return (
-    <div className="relative h-[380px] w-full overflow-hidden rounded-2xl border border-navy/10 bg-[#f5efe2] shadow-sm sm:h-[460px] lg:h-[520px]">
+    <div className="relative h-[380px] w-full overflow-hidden rounded-2xl border border-navy/10 bg-[#f5efe2] shadow-sm sm:h-[460px] lg:h-[540px]">
       <style>{`.k3-gelembung{animation:k3-muncul .25s ease-out}@keyframes k3-muncul{from{opacity:0;transform:translateY(4px) scale(.9)}to{opacity:1;transform:none}}`}</style>
       <Canvas
         shadows
         dpr={[1, 1.75]}
-        camera={{ position: [0, 8.2, 23.5], fov: 42, near: 0.5, far: 120 }}
+        camera={{ position: [0, 7.6, 17.5], fov: 44, near: 0.5, far: 120 }}
         gl={{ antialias: true, powerPreference: 'low-power' }}
       >
         <Ruangan jam={jam} />
-        {KARYAWAN_AI.map((k, i) => (
-          <Meja key={`m-${k.nama}`} i={i} nama={k.nama} ikon={k.ikon} sibuk={aktif === k.nama} onPilih={() => onPilih(k.nama)} />
-        ))}
+        <MejaManajer ikon={ikon.Bima} sibuk={aktif === 'Bima'} />
+        <MejaSharing ikon={ikon} aktif={aktif} />
+        <MejaMeeting />
         {KARYAWAN_AI.map((k) => (
           <Karakter
             key={`o-${k.nama}`}
@@ -724,10 +922,10 @@ export default function Kantor3D({ aktif, onPilih }: { aktif: string | null; onP
           />
         ))}
         <OrbitControls
-          target={[0, 0.9, 7]}
+          target={[0, 0.8, 4.6]}
           enablePan={false}
-          minDistance={9}
-          maxDistance={30}
+          minDistance={6}
+          maxDistance={24}
           minPolarAngle={0.35}
           maxPolarAngle={1.3}
           minAzimuthAngle={-1.1}

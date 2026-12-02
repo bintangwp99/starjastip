@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useState, type ReactNode } from 'react';
-import { kurangiGerak } from './otakKantor';
+import { kurangiGerak, type SinyalRapat } from './otakKantor';
 import RuangKantor from './RuangKantor';
 
 // Kode 3D (Three.js) hanya diunduh saat tampilan 3D dibuka.
@@ -28,7 +28,15 @@ class Pengaman extends Component<{ cadangan: ReactNode; children: ReactNode }, {
 }
 
 /** Ruang kantor: 3D (bawaan) atau 2D (ringan / perangkat lama / "kurangi gerakan"). */
-export default function KantorHidup({ aktif, onPilih }: { aktif: string | null; onPilih: (nama: string) => void }) {
+export default function KantorHidup({
+  aktif,
+  onPilih,
+  rapat,
+}: {
+  aktif: string | null;
+  onPilih: (nama: string) => void;
+  rapat: SinyalRapat;
+}) {
   const [bisa3d] = useState(() => dukungWebGl() && !kurangiGerak());
   const [mode, setMode] = useState<'3d' | '2d'>(() => (bisa3d && localStorage.getItem(KUNCI) !== '2d' ? '3d' : '2d'));
 
@@ -37,7 +45,7 @@ export default function KantorHidup({ aktif, onPilih }: { aktif: string | null; 
     localStorage.setItem(KUNCI, m);
   }
 
-  const dua = <RuangKantor aktif={aktif} onPilih={onPilih} />;
+  const dua = <RuangKantor aktif={aktif} onPilih={onPilih} rapat={rapat} />;
 
   return (
     <div className="relative">
@@ -50,7 +58,7 @@ export default function KantorHidup({ aktif, onPilih }: { aktif: string | null; 
               </div>
             }
           >
-            <Kantor3D aktif={aktif} onPilih={onPilih} />
+            <Kantor3D aktif={aktif} onPilih={onPilih} rapat={rapat} />
           </Suspense>
         </Pengaman>
       ) : (
