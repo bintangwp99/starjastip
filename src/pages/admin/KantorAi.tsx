@@ -12,7 +12,7 @@ import PanelCs from './kantor/PanelCs';
 import PanelModel from './kantor/PanelModel';
 import PanelPesanan from './kantor/PanelPesanan';
 import PanelRiset from './kantor/PanelRiset';
-import RuangKantor from './kantor/RuangKantor';
+import KantorHidup from './kantor/KantorHidup';
 
 const besok = () => new Date(Date.now() + 7 * 3600_000 + 864e5).toISOString().slice(0, 10);
 
@@ -181,7 +181,7 @@ export default function KantorAi() {
       </div>
 
       {/* Ruang kantor animasi — klik karyawan untuk membuka ruang kerjanya */}
-      <RuangKantor aktif={kerja?.karyawan ?? sibukLain} onPilih={pilihKaryawan} />
+      <KantorHidup aktif={kerja?.karyawan ?? sibukLain} onPilih={pilihKaryawan} />
       <div className="flex flex-wrap gap-2">
         {KARYAWAN_AI.map((k) => {
           const aktif = kerja?.karyawan === k.nama || sibukLain === k.nama;
