@@ -19,6 +19,7 @@ const DaftarProduk = lazy(() => import('./pages/admin/DaftarProduk'));
 const DetailPesanan = lazy(() => import('./pages/admin/DetailPesanan'));
 const FormProduk = lazy(() => import('./pages/admin/FormProduk'));
 const Invoice = lazy(() => import('./pages/admin/Invoice'));
+const KantorAi = lazy(() => import('./pages/admin/KantorAi'));
 const KelolaStaf = lazy(() => import('./pages/admin/KelolaStaf'));
 const Login = lazy(() => import('./pages/admin/Login'));
 const RekapBelanja = lazy(() => import('./pages/admin/RekapBelanja'));
@@ -79,6 +80,7 @@ export default function App() {
               <Route path="produk/baru" element={<FormProduk key="baru" />} />
               <Route path="produk/:id" element={<FormProduk />} />
               <Route path="staf" element={<KelolaStaf />} />
+              <Route path="kantor-ai" element={<KantorAi />} />
             </Route>
           </Route>
         </Route>

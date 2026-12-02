@@ -115,3 +115,26 @@ src/pages/admin/      halaman admin
 - `kirim-wa` ← isi `supabase/functions/kirim-wa/index.ts` (opsional, WA otomatis)
 
 **Peran:** Admin = akses penuh. Kasir = hanya menu Pesanan: lihat detail, ubah status, konfirmasi pembayaran, cetak/kirim invoice.
+
+## 🤖 Kantor AI (Tahap 1) — tim pemasaran IG Story
+
+Menu **Admin → Kantor AI** (khusus admin). Karyawan AI:
+
+| Nama | Peran | Tugas |
+|---|---|---|
+| Bima | Manajer Konten | Menyusun rencana konten & memeriksa hasil akhir (termasuk cek harga otomatis) |
+| Sekar | Penulis Naskah | Naskah story, caption, hashtag |
+| Arka | Desainer | Tata letak story 1080×1920 (dirender website, bisa diunduh PNG) |
+| Laras | Admin Sosmed | Jadwal tayang, stiker link, checklist posting, template balasan DM |
+
+Nama bisa diganti di `src/config/kantorAi.ts` **dan** `supabase/functions/kantor-ai/index.ts`.
+
+**Setup (sekali):**
+1. SQL Editor → jalankan `supabase/kantor-ai.sql`.
+2. Buat API key di **console.anthropic.com** (isi saldo/kredit dulu).
+3. Supabase → Edge Functions → **Secrets** → tambah `ANTHROPIC_API_KEY` = kunci tadi. (Jangan pernah taruh kunci ini di kode/website.)
+4. Edge Functions → Deploy a new function → Via Editor → nama `kantor-ai` → isi file `index.ts` dengan `supabase/functions/kantor-ai/index.ts` → Deploy → matikan **Verify JWT**.
+
+**Alur:** Rapat dengan Bima → rencana N hari → *Kerjakan semua* (Sekar → Arka → Laras → Bima) → Anda **Setujui** atau **Minta Revisi** → unduh PNG + salin caption → unggah ke IG (pasang stiker link) → **Tandai Sudah Diposting**. AI tidak pernah mengunggah sendiri.
+
+Model: Claude Opus 5.5. Perkiraan biaya ±US$0,1–0,3 per konten (4 panggilan AI).

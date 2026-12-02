@@ -3,23 +3,14 @@ import Modal from '../../components/Modal';
 import { KotakError, Spinner } from '../../components/Umum';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { panggilFungsi } from '../../lib/fungsi';
 import { pesanError, supabase } from '../../lib/supabase';
 import type { Peran, Staf } from '../../lib/types';
 import { formatTanggal, validEmail } from '../../lib/util';
 
-/** Panggil Edge Function kelola-staf dan ambil pesan error yang jelas. */
+/** Panggil Edge Function kelola-staf; mengembalikan pesan error atau null. */
 async function panggilKelolaStaf(body: Record<string, string>): Promise<string | null> {
-  const { error } = await supabase.functions.invoke('kelola-staf', { body });
-  if (!error) return null;
-  try {
-    const isi = await (error as { context?: Response }).context?.json();
-    if (isi?.error) return isi.error as string;
-  } catch {
-    /* abaikan */
-  }
-  return /Failed to send|fetch/i.test(error.message)
-    ? 'Fungsi kelola-staf belum di-deploy di Supabase (lihat README).'
-    : error.message;
+  return (await panggilFungsi('kelola-staf', body)).error;
 }
 
 const FORM_AWAL = { nama: '', email: '', password: '', peran: 'kasir' as Peran };

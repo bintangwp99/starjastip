@@ -1,0 +1,31 @@
+// =========================================================
+// KANTOR AI — daftar karyawan AI (Tahap 1).
+// Nama boleh diganti di sini; ganti juga di supabase/functions/kantor-ai/index.ts
+// agar nama di prompt & log sama.
+// =========================================================
+export const KARYAWAN_AI = [
+  { nama: 'Bima', peran: 'Manajer Konten', ikon: '🧑‍💼', tugas: 'Menyusun rencana mingguan & memeriksa hasil akhir' },
+  { nama: 'Sekar', peran: 'Penulis Naskah', ikon: '✍️', tugas: 'Menulis naskah story, caption & hashtag' },
+  { nama: 'Arka', peran: 'Desainer', ikon: '🎨', tugas: 'Menyusun desain story 1080×1920' },
+  { nama: 'Laras', peran: 'Admin Sosmed', ikon: '📱', tugas: 'Jadwal tayang, stiker & balasan DM' },
+] as const;
+
+/** Status tugas → karyawan yang sedang/akan mengerjakan. */
+export const PENGERJA: Record<string, string> = {
+  direncanakan: 'Sekar',
+  revisi: 'Sekar',
+  mendesain: 'Arka',
+  menjadwalkan: 'Laras',
+  memeriksa: 'Bima',
+};
+
+export const LABEL_STATUS_KONTEN: Record<string, string> = {
+  direncanakan: 'Menunggu Sekar menulis',
+  revisi: 'Direvisi — menunggu Sekar',
+  mendesain: 'Menunggu Arka mendesain',
+  menjadwalkan: 'Menunggu Laras menjadwalkan',
+  memeriksa: 'Menunggu Bima memeriksa',
+  menunggu_persetujuan: 'Menunggu persetujuan Anda',
+  disetujui: 'Disetujui — siap diunggah',
+  diposting: 'Sudah diposting',
+};

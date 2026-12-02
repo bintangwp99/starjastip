@@ -131,3 +131,52 @@ export interface RingkasanPesanan {
   dibuat_pada: string;
   items:{ nama_produk: string; qty: number; harga_jual: number }[];
 }
+
+// ---------- Kantor AI ----------
+export type TataLetakSlide = 'sampul' | 'produk' | 'daftar' | 'hitung_mundur' | 'ajakan';
+export type TemaWarna = 'navy' | 'emas' | 'krem';
+
+export interface SlideDesain {
+  tata_letak: TataLetakSlide;
+  tema_warna: TemaWarna;
+  judul: string;
+  isi: string;
+  badge: string;
+  produk_ids: number[];
+  emoji: string;
+}
+
+export interface TugasKonten {
+  id: string;
+  tanggal_tayang: string;
+  jam_tayang: string;
+  tema: string;
+  tujuan: string;
+  produk_ids: number[];
+  brief: string | null;
+  status: string;
+  naskah: { hook: string; slides: { judul: string; isi: string }[]; caption: string; hashtag: string[] } | null;
+  desain: { konsep: string; slides: SlideDesain[] } | null;
+  jadwal: {
+    tanggal_tayang: string;
+    jam_tayang: string;
+    link_tujuan: 'katalog' | 'beranda';
+    teks_stiker_link: string;
+    stiker_interaktif: string;
+    langkah_posting: string[];
+    balasan_dm: string;
+  } | null;
+  pemeriksaan: { lolos: boolean; skor: number; masalah: string[]; catatan: string } | null;
+  catatan_revisi: string | null;
+  error: string | null;
+  dibuat_pada: string;
+  diperbarui_pada: string;
+}
+
+export interface LogKantorAi {
+  id: number;
+  tugas_id: string | null;
+  karyawan: string;
+  pesan: string;
+  dibuat_pada: string;
+}

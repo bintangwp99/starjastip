@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { KotakError, Spinner } from '../../components/Umum';
+import { KARYAWAN_AI, LABEL_STATUS_KONTEN, PENGERJA } from '../../config/kantorAi';
+import { useToast } from '../../context/ToastContext';
+import { panggilFungsi } from '../../lib/fungsi';
+import { pesanError, supabase } from '../../lib/supabase';
+import type { LogKantorAi, Produk, TugasKonten } from '../../lib/types';
+import { formatTanggal } from '../../lib/util';
+import DetailKonten, { tglTayang } from './kantor/DetailKonten';
+
+const besok = () => new Date(Date.now() + 7 * 3600_000 + 864e5).toISOString().slice(0, 10);
+
+const WARNA_STATUS: Record<string, string> = {
+  menunggu_persetujuan: 'bg-emas-light text-navy',
+  disetujui: 'bg-green-100 text-green-800',
+  diposting: 'bg-gray-200 text-gray-600',
+};
+
+export default function KantorAi() {
+  const toast = useToast();
+  const [tugas, setTugas] = useState<TugasKonten[]>([]);
+  const [log, setLog] = useState<LogKantorAi[]>([]);
+  const [produkMap, setProdukMap] = useState<Map<number, Produk>>(new Map());
+  const [memuat, setMemuat] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [dipilih, setDipilih] = useState<string | null>(null);
+  const [form, setForm] = useState({ jumlah: 3, mulai: besok(), arahan: '' });
+  const [rapat, setRapat] = useState(false);
+  // Karyawan yang sedang bekerja + tugasnya (proses berjalan di browser, satu per satu).
+  const [kerja, setKerja] = useState<{ karyawan: string; tugasId: string } | null>(null);
+  const berhenti = useRef(false);
+
+  const muat = useCallback(async () => {
+    const [t, l, p] = await Promise.all([
+      supabase.from('tugas_konten').select('*').order('tanggal_tayang', { ascending: false }).limit(60),
+      supabase.from('log_kantor_ai').select('*').order('dibuat_pada', { ascending: false }).limit(25),
+      supabase.from('produk').select('*'),
+    ]);
+    const err = t.error ?? l.error ?? p.error;
+    if (err) setError(pesanError(err));
+    else {
+      setTugas(t.data as TugasKonten[]);
+      setLog(l.data as LogKantorAi[]);
+      setProdukMap(new Map((p.data as Produk[]).map((x) => [x.id, { ...x, harga_aed: Number(x.harga_aed) }])));
+      setError(null);
+    }
+    setMemuat(false);
+  }, []);
+
+  useEffect(() => {
+    muat();
+  }, [muat]);
+
+  /** Jalankan tim AI untuk tugas-tugas ini sampai semuanya menunggu persetujuan. */
+  async function jalankan(ids: string[]) {
+    berhenti.current = false;
+    for (const id of ids) {
+      // Ambil status terbaru dari database (state halaman bisa tertinggal, mis. setelah minta revisi).
+      const { data: awal } = await supabase.from('tugas_konten').select('status').eq('id', id).single();
+      let status = (awal?.status as string) ?? '';
+      while (PENGERJA[status] && !berhenti.current) {
+        setKerja({ karyawan: PENGERJA[status], tugasId: id });
+        const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'kerjakan', tugas_id: id });
+        if (error || !data) {
+          toast(`${PENGERJA[status]}: ${error}`, 'error');
+          setKerja(null);
+          await muat();
+          return;
+        }
+        status = data.tugas.status;
+        setTugas((lama) => lama.map((x) => (x.id === id ? data.tugas : x)));
+      }
+    }
+    setKerja(null);
+    await muat();
+    if (!berhenti.current) toast('Tim AI selesai — konten menunggu persetujuan Anda ✅');
+  }
+
+  async function mintaRencana(e: FormEvent) {
+    e.preventDefault();
+    setRapat(true);
+    setKerja({ karyawan: 'Bima', tugasId: '' });
+    const { data, error } = await panggilFungsi<{ jumlah: number; ringkasan: string }>('kantor-ai', { aksi: 'rencana', ...form });
+    setRapat(false);
+    setKerja(null);
+    if (error || !data) return toast(error ?? 'Gagal membuat rencana', 'error');
+    toast(`Bima menyusun ${data.jumlah} rencana konten`);
+    await muat();
+  }
+
+  async function ubah(id: string, perubahan: Partial<TugasKonten>) {
+    const { data, error } = await supabase.from('tugas_konten').update(perubahan).eq('id', id).select('*').single();
+    if (error) {
+      toast(pesanError(error), 'error');
+      return false;
+    }
+    setTugas((lama) => lama.map((x) => (x.id === id ? (data as TugasKonten) : x)));
+    if (perubahan.status === 'revisi') jalankan([id]);
+    return true;
+  }
+
+  async function hapus(id: string) {
+    const { error } = await supabase.from('tugas_konten').delete().eq('id', id);
+    if (error) return toast(pesanError(error), 'error');
+    setDipilih(null);
+    toast('Konten dihapus');
+    muat();
+  }
+
+  if (memuat) return <Spinner teks="Membuka kantor..." />;
+  if (error)
+    return (
+      <KotakError
+        pesan={/tugas_konten|log_kantor_ai/.test(error) ? 'Tabel Kantor AI belum ada. Jalankan supabase/kantor-ai.sql di SQL Editor.' : error}
+        onUlang={muat}
+      />
+    );
+
+  const belumSelesai = tugas.filter((t) => PENGERJA[t.status]).map((t) => t.id);
+  const terpilih = tugas.find((t) => t.id === dipilih) ?? null;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Kantor AI</h1>
+        <p className="mt-1 text-sm text-gray-600">
+          Tim pemasaran AI untuk IG Story. Mereka menyiapkan konten, <b>Anda yang menyetujui & mengunggah</b>.
+        </p>
+      </div>
+
+      {/* Karyawan */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {KARYAWAN_AI.map((k) => {
+          const aktif = kerja?.karyawan === k.nama;
+          return (
+            <div key={k.nama} className={`kartu p-4 transition ${aktif ? 'ring-2 ring-emas' : ''}`}>
+              <div className="flex items-center gap-3">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-navy-light text-2xl">{k.ikon}</span>
+                <div>
+                  <p className="font-bold">{k.nama}</p>
+                  <p className="text-xs text-gray-500">{k.peran}</p>
+                </div>
+              </div>
+              <p className={`mt-3 text-xs ${aktif ? 'font-semibold text-emas-dark' : 'text-gray-500'}`}>
+                {aktif ? '⏳ Sedang bekerja...' : k.tugas}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Rapat mingguan */}
+        <form onSubmit={mintaRencana} className="kartu space-y-3 p-5">
+          <h2 className="text-lg font-bold">🗓️ Rapat dengan Bima</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Jumlah story</label>
+              <select className="input" value={form.jumlah} onChange={(e) => setForm({ ...form, jumlah: Number(e.target.value) })}>
+                {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                  <option key={n} value={n}>
+                    {n} hari
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Mulai tanggal</label>
+              <input className="input" type="date" value={form.mulai} onChange={(e) => setForm({ ...form, mulai: e.target.value })} />
+            </div>
+          </div>
+          <div>
+            <label className="label">Arahan (opsional)</label>
+            <textarea
+              className="input"
+              rows={3}
+              maxLength={500}
+              placeholder="Mis. fokus coklat Dubai, minggu ini gajian, tonjolkan PO mau tutup..."
+              value={form.arahan}
+              onChange={(e) => setForm({ ...form, arahan: e.target.value })}
+            />
+          </div>
+          <button className="btn-utama w-full" disabled={rapat || !!kerja}>
+            {rapat ? 'Bima sedang menyusun rencana...' : 'Minta Bima susun rencana'}
+          </button>
+          {belumSelesai.length > 0 &&
+            (kerja ? (
+              <button type="button" className="btn-halus w-full" onClick={() => (berhenti.current = true)}>
+                ⏸ Hentikan setelah langkah ini
+              </button>
+            ) : (
+              <button type="button" className="btn-emas w-full" onClick={() => jalankan(belumSelesai)}>
+                ▶ Kerjakan semua ({belumSelesai.length} konten)
+              </button>
+            ))}
+          <p className="text-xs text-gray-500">
+            Setiap konten melewati Sekar → Arka → Laras → Bima (±1–2 menit). Biarkan halaman ini terbuka selama tim bekerja.
+          </p>
+        </form>
+
+        {/* Daftar konten */}
+        <section className="kartu p-5 lg:col-span-2">
+          <h2 className="mb-3 text-lg font-bold">📋 Papan Konten</h2>
+          {tugas.length === 0 ? (
+            <p className="text-sm text-gray-500">Belum ada konten. Mulai dengan rapat bersama Bima.</p>
+          ) : (
+            <ul className="divide-y">
+              {tugas.map((t) => (
+                <li key={t.id}>
+                  <button
+                    className={`flex w-full flex-wrap items-center gap-3 py-3 text-left text-sm hover:bg-navy-soft ${dipilih === t.id ? 'bg-navy-soft' : ''}`}
+                    onClick={() => setDipilih(dipilih === t.id ? null : t.id)}
+                  >
+                    <span className="w-36 shrink-0 text-xs text-gray-500">
+                      {tglTayang(t.tanggal_tayang)}
+                      <br />
+                      {t.jam_tayang} WIB
+                    </span>
+                    <span className="min-w-[160px] flex-1 font-medium">{t.tema}</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA_STATUS[t.status] ?? 'bg-navy-light text-navy'}`}>
+                      {kerja?.tugasId === t.id ? `⏳ ${kerja.karyawan} bekerja...` : t.error ? '⚠️ Gagal' : LABEL_STATUS_KONTEN[t.status] ?? t.status}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {terpilih && (
+        <DetailKonten
+          key={terpilih.id + terpilih.diperbarui_pada}
+          tugas={terpilih}
+          produkMap={produkMap}
+          sibuk={!!kerja}
+          onKerjakan={() => jalankan([terpilih.id])}
+          onUbah={(p) => ubah(terpilih.id, p)}
+          onHapus={() => hapus(terpilih.id)}
+        />
+      )}
+
+      {/* Aktivitas */}
+      <section className="kartu p-5">
+        <h2 className="mb-3 text-lg font-bold">💬 Aktivitas Tim</h2>
+        {log.length === 0 ? (
+          <p className="text-sm text-gray-500">Belum ada aktivitas.</p>
+        ) : (
+          <ul className="space-y-2 text-sm">
+            {log.map((l) => (
+              <li key={l.id} className="flex gap-3">
+                <span className="w-28 shrink-0 text-xs text-gray-400">{formatTanggal(l.dibuat_pada)}</span>
+                <span>
+                  <b>{l.karyawan}</b>: {l.pesan}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
