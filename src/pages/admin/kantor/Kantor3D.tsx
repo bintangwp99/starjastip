@@ -8,7 +8,8 @@ import {
   MEJA_MANAJER,
   MEJA_MEETING,
   MEJA_SHARING,
-  PANTRY,
+  BAR_KOPI,
+  ICE,
   RUANG_MANAJER,
   RUANG_MEETING,
   RUPA,
@@ -684,6 +685,150 @@ function Pemandangan({ malam, senja }: { malam: boolean; senja: boolean }) {
   );
 }
 
+// ---------------------------------------------------------
+// Area santai: bar kopi, sofa, pojok ice breaking
+// ---------------------------------------------------------
+function LabelLantai({ di, teks }: { di: [number, number, number]; teks: string }) {
+  return (
+    <Html position={di} center zIndexRange={[8, 0]} style={{ pointerEvents: 'none' }}>
+      <span className="whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-navy shadow-sm">{teks}</span>
+    </Html>
+  );
+}
+
+function BarKopi() {
+  const b = BAR_KOPI;
+  const x1 = keX(b.x1);
+  const x2 = keX(b.x2);
+  const z = (keZ(b.y1) + keZ(b.y2)) / 2;
+  const p = x2 - x1;
+  const l = keZ(b.y2) - keZ(b.y1);
+  const cx = (x1 + x2) / 2;
+  return (
+    <group>
+      <RoundedBox args={[p, 1.0, l]} radius={0.05} position={[cx, 0.5, z]} castShadow receiveShadow>
+        <meshStandardMaterial color="#7f5539" />
+      </RoundedBox>
+      <mesh position={[cx, 1.03, z]} castShadow>
+        <boxGeometry args={[p + 0.1, 0.06, l + 0.1]} />
+        <meshStandardMaterial color="#f1f5f9" />
+      </mesh>
+      {/* list emas di depan bar */}
+      <mesh position={[cx, 0.75, z + l / 2 + 0.005]}>
+        <planeGeometry args={[p - 0.1, 0.06]} />
+        <meshStandardMaterial color="#d4af37" />
+      </mesh>
+      {/* mesin kopi */}
+      <mesh position={[x2 - 0.5, 1.4, z]} castShadow>
+        <boxGeometry args={[0.55, 0.7, 0.5]} />
+        <meshStandardMaterial color="#1f2937" />
+      </mesh>
+      <mesh position={[x2 - 0.5, 1.55, z - 0.26]}>
+        <sphereGeometry args={[0.035, 8, 8]} />
+        <meshBasicMaterial color="#22c55e" />
+      </mesh>
+      {/* cangkir, toples kurma, teko */}
+      {[-0.9, -0.6, -0.3].map((dx, i) => (
+        <mesh key={dx} position={[cx + dx, 1.13, z + (i % 2 ? 0.15 : -0.1)]} castShadow>
+          <cylinderGeometry args={[0.07, 0.06, 0.14, 12]} />
+          <meshStandardMaterial color={i === 1 ? '#d4af37' : '#ffffff'} />
+        </mesh>
+      ))}
+      <mesh position={[cx + 0.15, 1.2, z]} castShadow>
+        <cylinderGeometry args={[0.16, 0.16, 0.28, 14]} />
+        <meshStandardMaterial color="#bfdbfe" transparent opacity={0.7} />
+      </mesh>
+      <mesh position={[cx + 0.15, 1.12, z]}>
+        <sphereGeometry args={[0.12, 10, 10]} />
+        <meshStandardMaterial color="#7c2d12" />
+      </mesh>
+      <Uap posisi={[x2 - 0.5, 1.8, z]} />
+      <LabelLantai di={[cx, 1.95, z]} teks="☕ Bar Kopi" />
+    </group>
+  );
+}
+
+function SofaSantai() {
+  const s = SOFA;
+  const z = (keZ(s.y1) + keZ(s.y2)) / 2;
+  const panjang = keZ(s.y2) - keZ(s.y1);
+  return (
+    <group>
+      {/* menghadap +X (ke pojok ice breaking), sandaran di sisi dinding */}
+      <group position={[keX(s.x2) - 0.35, 0, z]} rotation={[0, Math.PI / 2, 0]}>
+        <RoundedBox args={[panjang, 0.42, 1.0]} radius={0.1} position={[0, 0.27, 0]} castShadow receiveShadow>
+          <meshStandardMaterial color="#1e3a8a" />
+        </RoundedBox>
+        <RoundedBox args={[panjang, 0.85, 0.28]} radius={0.1} position={[0, 0.65, -0.48]} castShadow>
+          <meshStandardMaterial color="#13235b" />
+        </RoundedBox>
+        {[-1, 1].map((sx) => (
+          <RoundedBox key={sx} args={[0.25, 0.6, 1.0]} radius={0.08} position={[(sx * panjang) / 2, 0.45, 0]} castShadow>
+            <meshStandardMaterial color="#13235b" />
+          </RoundedBox>
+        ))}
+        <RoundedBox args={[0.5, 0.38, 0.14]} radius={0.06} position={[-0.6, 0.66, -0.3]} rotation={[-0.25, 0, 0]}>
+          <meshStandardMaterial color="#d4af37" />
+        </RoundedBox>
+      </group>
+      <LabelLantai di={[keX(s.x1), 1.35, z]} teks="🛋️ Sofa" />
+    </group>
+  );
+}
+
+const WARNA_BEAN_BAG = ['#f59e0b', '#ef4444', '#14b8a6', '#8b5cf6', '#ec4899'];
+
+function PojokIceBreaking() {
+  const cx = keX(ICE.x);
+  const cz = keZ(ICE.y);
+  const dadu = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (dadu.current) dadu.current.rotation.y = clock.elapsedTime * 0.6;
+  });
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, 0.008, cz]} receiveShadow>
+        <circleGeometry args={[1.75, 48]} />
+        <meshStandardMaterial color="#fde68a" />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, 0.01, cz]}>
+        <ringGeometry args={[1.55, 1.68, 48]} />
+        <meshStandardMaterial color="#d4af37" />
+      </mesh>
+      {/* meja kecil + kartu + dadu */}
+      <mesh position={[cx, 0.18, cz]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.45, 0.45, 0.36, 24]} />
+        <meshStandardMaterial color="#ffffff" />
+      </mesh>
+      {[
+        ['#ef4444', -0.15, 0.05, 0.3],
+        ['#3b82f6', 0.1, -0.12, -0.4],
+        ['#22c55e', 0.12, 0.15, 0.9],
+      ].map(([warna, dx, dz, r]) => (
+        <mesh key={warna as string} position={[cx + (dx as number), 0.37, cz + (dz as number)]} rotation={[0, r as number, 0]}>
+          <boxGeometry args={[0.16, 0.01, 0.24]} />
+          <meshStandardMaterial color={warna as string} />
+        </mesh>
+      ))}
+      <mesh ref={dadu} position={[cx - 0.18, 0.43, cz - 0.15]} castShadow>
+        <boxGeometry args={[0.1, 0.1, 0.1]} />
+        <meshStandardMaterial color="#f8fafc" />
+      </mesh>
+      {/* bean bag */}
+      {Array.from({ length: 5 }, (_, i) => {
+        const k = SIMPUL_DENAH[`i${i}`];
+        return (
+          <mesh key={i} position={[keX(k.x), 0.2, keZ(k.y)]} scale={[1, 0.55, 1]} castShadow receiveShadow>
+            <sphereGeometry args={[0.42, 18, 14]} />
+            <meshStandardMaterial color={WARNA_BEAN_BAG[i]} roughness={0.9} />
+          </mesh>
+        );
+      })}
+      <LabelLantai di={[cx - 2.3, 0.1, cz + 1.2]} teks="🎲 Pojok Ice Breaking" />
+    </group>
+  );
+}
+
 function Ruangan({ jam }: { jam: Date }) {
   const { wib, malam, senja } = suasana(jam);
   const papanNama = useTeksturKanvas(512, 192, (c) => {
@@ -827,52 +972,15 @@ function Ruangan({ jam }: { jam: Date }) {
       <RuangKaca r={RUANG_MANAJER} sisi="kanan" label="🧑‍💼 Ruang Manajer" />
       <RuangKaca r={RUANG_MEETING} sisi="kiri" label="🤝 Ruang Meeting" />
 
-      {/* pantry di sisi kanan depan */}
-      <group position={[keX(PANTRY.x) + 0.9, 0, keZ(PANTRY.y)]}>
-        <RoundedBox args={[1.3, 1.0, 3]} radius={0.05} position={[0, 0.5, 0]} castShadow receiveShadow>
-          <meshStandardMaterial color="#cbd5e1" />
-        </RoundedBox>
-        <mesh position={[0, 1.03, 0]}>
-          <boxGeometry args={[1.4, 0.06, 3.1]} />
-          <meshStandardMaterial color="#94a3b8" />
-        </mesh>
-        <mesh position={[0.1, 1.4, -0.4]} castShadow>
-          <boxGeometry args={[0.5, 0.7, 0.6]} />
-          <meshStandardMaterial color="#1f2937" />
-        </mesh>
-        <mesh position={[-0.16, 1.55, -0.4]}>
-          <sphereGeometry args={[0.035, 8, 8]} />
-          <meshBasicMaterial color="#22c55e" />
-        </mesh>
-        <mesh position={[-0.2, 1.13, -0.4]}>
-          <cylinderGeometry args={[0.07, 0.06, 0.14, 12]} />
-          <meshStandardMaterial color="#ffffff" />
-        </mesh>
-        <mesh position={[0.1, 1.3, 0.7]}>
-          <cylinderGeometry args={[0.18, 0.18, 0.5, 14]} />
-          <meshStandardMaterial color="#bfdbfe" transparent opacity={0.85} />
-        </mesh>
-      </group>
-      <Uap posisi={[keX(PANTRY.x) + 0.7, 2.05, keZ(PANTRY.y) - 0.4]} />
-
-      {/* sofa di sisi kiri depan, menghadap ke tengah */}
-      <group position={[keX(SOFA.x) - 0.25, 0, keZ(SOFA.y)]} rotation={[0, Math.PI / 2, 0]}>
-        <RoundedBox args={[3, 0.45, 1.3]} radius={0.12} position={[0, 0.3, 0]} castShadow receiveShadow>
-          <meshStandardMaterial color="#1e3a8a" />
-        </RoundedBox>
-        <RoundedBox args={[3, 0.85, 0.3]} radius={0.12} position={[0, 0.7, -0.55]} castShadow>
-          <meshStandardMaterial color="#13235b" />
-        </RoundedBox>
-        <RoundedBox args={[0.6, 0.4, 0.15]} radius={0.06} position={[-0.9, 0.72, -0.35]} rotation={[-0.2, 0, 0]}>
-          <meshStandardMaterial color="#d4af37" />
-        </RoundedBox>
-      </group>
+      {/* ===== Area santai (depan) ===== */}
+      <BarKopi />
+      <SofaSantai />
+      <PojokIceBreaking />
 
       <Tanaman posisi={[-10.3, 0, 12.4]} />
-      <Tanaman posisi={[10.3, 0, 13.4]} />
+      <Tanaman posisi={[10.3, 0, 12.4]} />
       <Tanaman posisi={[-10.3, 0, 0.8]} />
       <Tanaman posisi={[10.3, 0, 0.8]} />
-      <Tanaman posisi={[3.3, 0, 7.8]} />
 
       {/* cahaya */}
       <hemisphereLight args={[malam ? '#93a4d6' : '#ffffff', '#c8b089', malam ? 0.7 : 0.85]} />
@@ -884,11 +992,16 @@ function Ruangan({ jam }: { jam: Date }) {
         shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-13}
         shadow-camera-right={13}
-        shadow-camera-top={13}
-        shadow-camera-bottom={-6}
+        shadow-camera-top={16}
+        shadow-camera-bottom={-9}
         shadow-bias={-0.0008}
       />
-      {malam && [-5, 3].map((x) => <pointLight key={x} position={[x, 4.2, 5.5]} intensity={9} distance={14} color="#ffe4b5" />)}
+      {malam &&
+        [
+          [-5, 5.5],
+          [3, 5.5],
+          [0, 10.5],
+        ].map(([x, z]) => <pointLight key={`${x}${z}`} position={[x, 4.2, z]} intensity={9} distance={14} color="#ffe4b5" />)}
     </group>
   );
 }
@@ -904,7 +1017,7 @@ export default function Kantor3D({ aktif, onPilih, rapat }: { aktif: string | nu
       <Canvas
         shadows
         dpr={[1, 1.75]}
-        camera={{ position: [0, 7.6, 17.5], fov: 44, near: 0.5, far: 120 }}
+        camera={{ position: [0, 8.4, 19.6], fov: 44, near: 0.5, far: 120 }}
         gl={{ antialias: true, powerPreference: 'low-power' }}
       >
         <Ruangan jam={jam} />
@@ -922,7 +1035,7 @@ export default function Kantor3D({ aktif, onPilih, rapat }: { aktif: string | nu
           />
         ))}
         <OrbitControls
-          target={[0, 0.8, 4.6]}
+          target={[0, 0.8, 5.9]}
           enablePan={false}
           minDistance={6}
           maxDistance={24}

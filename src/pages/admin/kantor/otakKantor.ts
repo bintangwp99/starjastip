@@ -12,7 +12,8 @@ import { KARYAWAN_AI } from '../../../config/kantorAi';
 //  │ RUANG MANAJER │                          │  RUANG MEETING │
 //  │  (Bima)       │   ▣ meja sharing ▣       │   ( meja oval) │
 //  └──────pintu────┘                          └────pintu───────┘
-//   sofa            ─────────── lorong ───────────       pantry
+//  ─────────────────────────── lorong ────────────────────────────
+//      sofa        🎲 pojok ice breaking            ☕ bar kopi
 // =========================================================
 
 export type Mode = 'duduk' | 'rapat' | 'jalan' | 'singgah';
@@ -47,8 +48,10 @@ export const RUANG_MEETING: Ruang = { x1: 70, x2: 105, y1: 40, y2: 66, pintu: [7
 export const MEJA_SHARING = { x1: 34, x2: 62, y1: 58, y2: 66 };
 export const MEJA_MANAJER: Titik = { x: 12, y: 52 };
 export const MEJA_MEETING = { x: 84, y: 53, rx: 5.5, ry: 4 };
-export const SOFA = { x: 1, y: 86 };
-export const PANTRY = { x: 96, y: 86 };
+/** Area santai di depan: sofa (kiri), pojok ice breaking (tengah), bar kopi (kanan). */
+export const SOFA = { x1: 17, x2: 22, y1: 79, y2: 89 };
+export const BAR_KOPI = { x1: 72, x2: 86, y1: 86, y2: 90 };
+export const ICE = { x: 46, y: 84, rx: 5.75, ry: 4.6 };
 
 const RAPAT_RX = 8.5;
 const RAPAT_RY = 6.5;
@@ -92,14 +95,26 @@ const SIMPUL: Record<string, Titik> = {
   // tempat singgah
   w1: { x: 40, y: 44 },
   w2: { x: 56, y: 44 },
-  ko: { x: 92, y: 86 },
-  sa: { x: 8, y: 84 },
-  so: SOFA,
   wb: { x: 91, y: 45 },
+  // area santai
+  ko1: { x: 76, y: 83 },
+  ko2: { x: 82, y: 83 },
+  sa: { x: 27, y: 80 },
+  so1: { x: 23, y: 82 },
+  so2: { x: 23, y: 86 },
+  il: { x: 38, y: 80 },
+  ir: { x: 54, y: 80 },
+  il2: { x: 38, y: 89 },
+  ir2: { x: 54, y: 89 },
   // ruang meeting
   dr: { x: 77, y: 70 },
   ri: { x: 77, y: 61 },
 };
+// Bean bag pojok ice breaking (i0 di belakang, lalu searah jarum jam)
+for (let i = 0; i < 5; i++) {
+  const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+  SIMPUL[`i${i}`] = { x: ICE.x + ICE.rx * Math.cos(a), y: ICE.y + ICE.ry * Math.sin(a) };
+}
 // Lingkar di sekitar meja meeting (r0..r7) & kursinya (m0..m7)
 for (let i = 0; i < 8; i++) {
   const a = sudutRapat(i);
@@ -139,9 +154,22 @@ const SISI: [string, string][] = [
   ['k5', 'f3'],
   ['b1', 'w1'],
   ['b4', 'w2'],
-  ['k8', 'ko'],
-  ['k0', 'sa'],
-  ['sa', 'so'],
+  ['k7', 'ko1'],
+  ['k8', 'ko2'],
+  ['ko1', 'ko2'],
+  ['k1', 'sa'],
+  ['k2', 'sa'],
+  ['sa', 'so1'],
+  ['sa', 'so2'],
+  ['k3', 'il'],
+  ['k5', 'ir'],
+  ['k4', 'i0'],
+  ['il', 'i4'],
+  ['ir', 'i1'],
+  ['il', 'il2'],
+  ['ir', 'ir2'],
+  ['il2', 'i3'],
+  ['ir2', 'i2'],
   ['k7', 'dr'],
   ['dr', 'ri'],
   ['ri', 'r0'],
@@ -216,8 +244,8 @@ function sikap(id: string): Pick<Posisi, 'sudut' | 'hadap' | 'belakang'> {
   const p = SIMPUL[id];
   let sudut = 0;
   if (/^f\d$/.test(id) || id === 'w1' || id === 'w2' || id === 'wb') sudut = Math.PI;
-  else if (id === 'ko') sudut = Math.PI / 2;
-  else if (id === 'so') sudut = Math.PI / 2;
+  else if (id === 'so1' || id === 'so2') sudut = Math.PI / 2;
+  else if (/^i\d$/.test(id)) sudut = sudutKe(p, ICE);
   else if (/^m\d$/.test(id)) sudut = sudutKe(p, MEJA_MEETING);
   const belakang = Math.cos(sudut) < -0.2;
   const hadap: 1 | -1 = Math.sin(sudut) < -0.1 ? -1 : 1;
@@ -230,10 +258,27 @@ function sikap(id: string): Pick<Posisi, 'sudut' | 'hadap' | 'belakang'> {
 const SINGGAH: Record<string, string[]> = {
   w1: ['🏙️ Burj Khalifa cerah hari ini', '✈️ Pesawat jastip lewat!'],
   w2: ['🌇 Pemandangannya bagus', '🛫 Kapan terbang lagi ya'],
-  ko: ['☕ Ngopi dulu', '☕ Kopi Arab enak nih'],
-  so: ['😌 Rehat sebentar', '🧘 Tarik napas dulu'],
+  ko1: ['☕ Ngopi dulu', '☕ Kopi Arab enak nih'],
+  ko2: ['🧋 Bikin teh karak', '☕ Satu shot espresso'],
+  so1: ['😌 Rehat sebentar', '🧘 Tarik napas dulu'],
+  so2: ['😴 Lima menit aja', '🎧 Dengar musik bentar'],
   wb: ['📝 Cek papan rencana', '📌 Tempel ide baru'],
+  i3: ['🃏 Main kartu sendiri', '🧩 Puzzle dulu biar fresh'],
 };
+/** Tempat yang didatangi dengan duduk santai. */
+const DUDUK_SANTAI = /^(so\d|i\d)$/;
+const ICE_BREAKING = [
+  'Tebak-tebakan yuk! 🎲',
+  'Kurma apa yang paling manis? 🌴',
+  'Haha 😂',
+  'Giliranmu!',
+  'Main tebak lagu 🎵',
+  'Siapa pernah ke Dubai? ✈️',
+  'Kartu UNO siap 🃏',
+  'Wkwk lucu banget',
+  'Ayo foto bareng 📸',
+  'Fun fact: unta bisa lari 65 km/jam 🐪',
+];
 const OBROLAN: Record<string, string[]> = {
   Bima: ['Target minggu ini 7 story 💪', 'Tim, cek rencana ya!', 'Harga wajib sesuai katalog ✅'],
   Sekar: ['Hook-nya harus nendang ✍️', 'Caption pendek aja', 'Kata-kata yang hangat 🤍'],
@@ -284,6 +329,8 @@ export const kurangiGerak = () => typeof window !== 'undefined' && window.matchM
 export interface SinyalRapat {
   ke: number;
   aktif: boolean;
+  /** naik = panggil yang senggang ke pojok ice breaking */
+  santai?: number;
 }
 
 const acak = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
@@ -307,7 +354,7 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
   const [pos, setPos] = useState<Record<string, Posisi>>(posisiAwal);
   const [gelembung, setGelembung] = useState<Record<string, string | null>>({});
   const [jam, setJam] = useState(() => new Date());
-  const [fase, setFase] = useState<null | 'kumpul' | 'rapat'>(null);
+  const [fase, setFase] = useState<null | 'kumpul' | 'rapat' | 'santai'>(null);
   const posRef = useRef(pos);
   const lokasi = useRef<Record<string, string>>({ ...KURSI_KERJA });
   const timer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -319,6 +366,7 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
   const rapatAktif = useRef(rapat.aktif);
   rapatAktif.current = rapat.aktif;
   const tiba = useRef(new Set<string>());
+  const pesertaSantai = useRef<string[]>([]);
 
   const ubah = useCallback((n: string, p: Partial<Posisi>) => {
     posRef.current = { ...posRef.current, [n]: { ...posRef.current[n], ...p } };
@@ -377,7 +425,7 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
       jalanKe(n, tujuan, () => {
         const tamu = dikunjungi;
         const arah = tamu ? { sudut: sudutKe(SIMPUL[tujuan], SIMPUL[KURSI_KERJA[tamu]]), belakang: false } : sikap(tujuan);
-        ubah(n, { mode: tujuan === 'so' ? 'rapat' : 'singgah', dur: 0, ...arah });
+        ubah(n, { mode: DUDUK_SANTAI.test(tujuan) ? 'rapat' : 'singgah', dur: 0, ...arah });
         bicara(n, teks, 3000);
         if (tamu && posRef.current[tamu].mode === 'duduk' && aktifRef.current !== tamu) {
           setTimeout(() => faseRef.current === null && bicara(tamu, acak(BALASAN), 2400), 1300);
@@ -387,6 +435,46 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
     },
     [jalanKe, ubah, bicara, keMeja],
   );
+
+  // ---- Ice breaking ----
+  const selesaiSantai = useCallback(() => {
+    if (faseRef.current !== 'santai') return;
+    setFase(null);
+    faseRef.current = null;
+    pesertaSantai.current.forEach((n, i) => {
+      timer.current[n] = setTimeout(() => keMeja(n), 600 + i * 500);
+    });
+    pesertaSantai.current = [];
+  }, [keMeja]);
+
+  const iceBreaking = useCallback(
+    (semua: boolean) => {
+      if (faseRef.current) return;
+      const p = posRef.current;
+      const calon = NAMA.filter((n) => n !== aktifRef.current && (semua || p[n].mode === 'duduk')).sort(() => Math.random() - 0.5);
+      const peserta = calon.slice(0, semua ? 5 : 3 + Math.floor(Math.random() * 2));
+      if (peserta.length < 2) return;
+      setFase('santai');
+      faseRef.current = 'santai';
+      pesertaSantai.current = peserta;
+      peserta.forEach((n, i) => {
+        clearTimeout(timer.current[n]);
+        bicara(n, null);
+        const kursi = `i${i}`;
+        jalanKe(n, kursi, () => {
+          ubah(n, { mode: 'rapat', dur: 0, ...sikap(kursi) });
+          if (i === 0) bicara(n, 'Ice breaking dulu yuk! 🎲', 3000);
+        });
+      });
+      clearTimeout(timer.current.__santai);
+      timer.current.__santai = setTimeout(selesaiSantai, semua ? 22_000 : 16_000);
+    },
+    [bicara, jalanKe, ubah, selesaiSantai],
+  );
+
+  useEffect(() => {
+    if (rapat.santai) iceBreaking(true);
+  }, [rapat.santai, iceBreaking]);
 
   // ---- Rapat ----
   const bubarkan = useCallback(() => {
@@ -410,6 +498,8 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
 
   useEffect(() => {
     if (!rapat.ke) return;
+    clearTimeout(timer.current.__santai);
+    pesertaSantai.current = [];
     setFase('kumpul');
     faseRef.current = 'kumpul';
     tiba.current.clear();
@@ -452,6 +542,11 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
         bicara(n, acak(n === 'Bima' ? BIMA_RAPAT : DALAM_RAPAT), 2600);
         return;
       }
+      if (faseRef.current === 'santai') {
+        const hadir = pesertaSantai.current.filter((n) => posRef.current[n]?.mode === 'rapat');
+        if (hadir.length) bicara(acak(hadir), acak(ICE_BREAKING), 2600);
+        return;
+      }
       if (faseRef.current) return;
       const p = posRef.current;
       const calon = Object.keys(p).filter((n) => p[n].mode === 'duduk' && n !== aktifRef.current);
@@ -460,20 +555,26 @@ export function useKantorHidup(aktif: string | null, skalaY: number, rapat: Siny
         bicara(n, acak(OBROLAN[n] ?? ['...']));
       }
     }, 3000);
+    // Sesekali yang senggang berkumpul untuk ice breaking.
+    const santai = setInterval(() => {
+      if (!document.hidden && !faseRef.current && Math.random() < 0.25) iceBreaking(false);
+    }, 20_000);
     const t = timer.current;
     const tg = timerGelembung.current;
     return () => {
       clearInterval(jamTik);
       clearInterval(jalan);
       clearInterval(ngobrol);
+      clearInterval(santai);
       Object.values(t).forEach(clearTimeout);
       Object.values(tg).forEach(clearTimeout);
     };
-  }, [jalanJalan, bicara]);
+  }, [jalanJalan, bicara, iceBreaking]);
 
   // Karyawan yang mendapat tugas (di luar rapat) segera kembali ke mejanya.
   useEffect(() => {
-    if (!aktif || !posRef.current[aktif] || faseRef.current) return;
+    if (!aktif || !posRef.current[aktif] || faseRef.current === 'kumpul' || faseRef.current === 'rapat') return;
+    pesertaSantai.current = pesertaSantai.current.filter((n) => n !== aktif);
     bicara(aktif, null);
     if (posRef.current[aktif].mode !== 'duduk') keMeja(aktif);
   }, [aktif, keMeja, bicara]);

@@ -1,6 +1,8 @@
 import { useId } from 'react';
 import { KARYAWAN_AI } from '../../../config/kantorAi';
 import {
+  BAR_KOPI,
+  ICE,
   KURSI_KERJA,
   MEJA_MANAJER,
   MEJA_MEETING,
@@ -10,6 +12,7 @@ import {
   RUPA,
   type Ruang,
   SIMPUL_DENAH,
+  SOFA,
   suasana,
   useKantorHidup,
   type SinyalRapat,
@@ -250,27 +253,86 @@ function Latar({ jam }: { jam: Date }) {
         </g>
       ))}
 
-      {/* pantry kanan depan */}
-      <rect x="935" y="320" width="65" height="95" fill="#cbd5e1" />
-      <rect x="930" y="314" width="70" height="8" rx="2" fill="#94a3b8" />
-      <rect x="945" y="282" width="34" height="34" rx="4" fill="#1f2937" />
-      <circle cx="972" cy="292" r="2" fill="#22c55e" />
-      <rect x="954" y="303" width="10" height="11" rx="2" fill="#fff" />
-      <g className="kt-uap" stroke="#94a3b8" strokeWidth="2" fill="none" strokeLinecap="round">
-        <path d="M957 300 q-3 -5 0 -10" />
-        <path d="M962 300 q3 -5 0 -10" />
-      </g>
+      {/* ===== Area santai (depan) ===== */}
+      {/* sofa (tampak samping, menghadap pojok ice breaking) */}
+      <rect x={SOFA.x1 * 10} y={SOFA.y1 * 4.3 - 12} width="16" height={(SOFA.y2 - SOFA.y1) * 4.3 + 12} rx="6" fill="#13235b" />
+      <rect
+        x={SOFA.x1 * 10}
+        y={SOFA.y1 * 4.3 + 6}
+        width={(SOFA.x2 - SOFA.x1) * 10 + 4}
+        height={(SOFA.y2 - SOFA.y1) * 4.3 - 4}
+        rx="7"
+        fill="#1e3a8a"
+      />
+      <rect x={SOFA.x1 * 10 + 10} y={SOFA.y1 * 4.3 + 2} width="12" height="16" rx="4" fill="#d4af37" />
 
-      {/* sofa kiri depan (tampak samping) */}
-      <rect x="0" y="335" width="22" height="70" rx="6" fill="#13235b" />
-      <rect x="0" y="352" width="44" height="50" rx="8" fill="#1e3a8a" />
-      <rect x="12" y="342" width="14" height="18" rx="4" fill="#d4af37" />
+      {/* pojok ice breaking: karpet, meja kecil, bean bag */}
+      <ellipse cx={ICE.x * 10} cy={ICE.y * 4.3} rx="86" ry="30" fill="#fde68a" stroke="#d4af37" strokeWidth="3" />
+      <ellipse cx={ICE.x * 10} cy={ICE.y * 4.3 + 4} rx="20" ry="7" fill="#cbd5e1" />
+      <ellipse cx={ICE.x * 10} cy={ICE.y * 4.3} rx="20" ry="7" fill="#fff" />
+      <rect
+        x={ICE.x * 10 - 10}
+        y={ICE.y * 4.3 - 3}
+        width="6"
+        height="8"
+        fill="#ef4444"
+        transform={`rotate(-15 ${ICE.x * 10} ${ICE.y * 4.3})`}
+      />
+      <rect
+        x={ICE.x * 10 + 3}
+        y={ICE.y * 4.3 - 4}
+        width="6"
+        height="8"
+        fill="#3b82f6"
+        transform={`rotate(12 ${ICE.x * 10} ${ICE.y * 4.3})`}
+      />
+      {['#f59e0b', '#ef4444', '#14b8a6', '#8b5cf6', '#ec4899'].map((w, i) => {
+        const k = SIMPUL_DENAH[`i${i}`];
+        return <ellipse key={w} cx={k.x * 10} cy={k.y * 4.3 + 2} rx="17" ry="8" fill={w} />;
+      })}
+
+      {/* bar kopi */}
+      <rect x={BAR_KOPI.x1 * 10} y={BAR_KOPI.y1 * 4.3 + 6} width={(BAR_KOPI.x2 - BAR_KOPI.x1) * 10} height="26" fill="#7f5539" />
+      <rect x={BAR_KOPI.x1 * 10 - 3} y={BAR_KOPI.y1 * 4.3} width={(BAR_KOPI.x2 - BAR_KOPI.x1) * 10 + 6} height="8" rx="2" fill="#f1f5f9" />
+      <rect x={BAR_KOPI.x1 * 10} y={BAR_KOPI.y1 * 4.3 + 16} width={(BAR_KOPI.x2 - BAR_KOPI.x1) * 10} height="2.5" fill="#d4af37" />
+      <rect x={BAR_KOPI.x2 * 10 - 44} y={BAR_KOPI.y1 * 4.3 - 30} width="30" height="30" rx="4" fill="#1f2937" />
+      <circle cx={BAR_KOPI.x2 * 10 - 20} cy={BAR_KOPI.y1 * 4.3 - 21} r="2" fill="#22c55e" />
+      <g className="kt-uap" stroke="#94a3b8" strokeWidth="2" fill="none" strokeLinecap="round">
+        <path d={`M${BAR_KOPI.x2 * 10 - 33} ${BAR_KOPI.y1 * 4.3 - 33} q-3 -5 0 -10`} />
+        <path d={`M${BAR_KOPI.x2 * 10 - 27} ${BAR_KOPI.y1 * 4.3 - 33} q3 -5 0 -10`} />
+      </g>
+      {[0, 14, 28].map((dx, i) => (
+        <rect
+          key={dx}
+          x={BAR_KOPI.x1 * 10 + 12 + dx}
+          y={BAR_KOPI.y1 * 4.3 - 9}
+          width="8"
+          height="9"
+          rx="2"
+          fill={i === 1 ? '#d4af37' : '#fff'}
+        />
+      ))}
+
+      {/* label area */}
+      {(
+        [
+          [SOFA.x1 * 10 + 20, SOFA.y2 * 4.3 + 16, '🛋️ Sofa'],
+          [ICE.x * 10, ICE.y * 4.3 + 44, '🎲 Pojok Ice Breaking'],
+          [((BAR_KOPI.x1 + BAR_KOPI.x2) / 2) * 10, BAR_KOPI.y2 * 4.3 + 18, '☕ Bar Kopi'],
+        ] as const
+      ).map(([x, y, t]) => (
+        <g key={t}>
+          <rect x={x - t.length * 3.4} y={y - 11} width={t.length * 6.8} height="16" rx="8" fill="#fff" opacity=".92" />
+          <text x={x} y={y + 1} textAnchor="middle" fontSize="10" fontWeight="600" fill="#13235b">
+            {t}
+          </text>
+        </g>
+      ))}
 
       {/* tanaman */}
       {[
         [26, 425],
         [978, 425],
-        [312, 330],
       ].map(([x, y]) => (
         <g key={x}>
           <path d={`M${x} ${y - 20} q-14 -18 -6 -34 q4 16 6 20 q2 -22 12 -30 q2 20 -6 34 q14 -10 18 -8 q-8 14 -24 18z`} fill="#16a34a" />

@@ -40,12 +40,16 @@ export default function KantorHidup({
   const [bisa3d] = useState(() => dukungWebGl() && !kurangiGerak());
   const [mode, setMode] = useState<'3d' | '2d'>(() => (bisa3d && localStorage.getItem(KUNCI) !== '2d' ? '3d' : '2d'));
 
+  // Tombol ice breaking: semua yang senggang berkumpul di pojok ice breaking.
+  const [santai, setSantai] = useState(0);
+  const sinyal = { ...rapat, santai };
+
   function ganti(m: '3d' | '2d') {
     setMode(m);
     localStorage.setItem(KUNCI, m);
   }
 
-  const dua = <RuangKantor aktif={aktif} onPilih={onPilih} rapat={rapat} />;
+  const dua = <RuangKantor aktif={aktif} onPilih={onPilih} rapat={sinyal} />;
 
   return (
     <div className="relative">
@@ -58,26 +62,35 @@ export default function KantorHidup({
               </div>
             }
           >
-            <Kantor3D aktif={aktif} onPilih={onPilih} rapat={rapat} />
+            <Kantor3D aktif={aktif} onPilih={onPilih} rapat={sinyal} />
           </Suspense>
         </Pengaman>
       ) : (
         dua
       )}
-      {bisa3d && (
-        <div className="absolute right-3 top-3 z-[60] flex overflow-hidden rounded-full border border-navy/15 bg-white/85 text-xs font-semibold shadow-sm backdrop-blur">
-          {(['3d', '2d'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => ganti(m)}
-              className={`px-3 py-1 ${mode === m ? 'bg-navy text-white' : 'text-navy hover:bg-navy-soft'}`}
-            >
-              {m === '3d' ? '🧊 3D' : '🖼️ 2D'}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="absolute right-3 top-3 z-[60] flex gap-2">
+        <button
+          type="button"
+          onClick={() => setSantai((n) => n + 1)}
+          className="rounded-full border border-navy/15 bg-white/85 px-3 py-1 text-xs font-semibold text-navy shadow-sm backdrop-blur hover:bg-emas-light"
+        >
+          🎲 Ice breaking
+        </button>
+        {bisa3d && (
+          <div className="flex overflow-hidden rounded-full border border-navy/15 bg-white/85 text-xs font-semibold shadow-sm backdrop-blur">
+            {(['3d', '2d'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => ganti(m)}
+                className={`px-3 py-1 ${mode === m ? 'bg-navy text-white' : 'text-navy hover:bg-navy-soft'}`}
+              >
+                {m === '3d' ? '🧊 3D' : '🖼️ 2D'}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
