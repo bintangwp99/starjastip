@@ -37,6 +37,7 @@ function teksWa(p: Pesanan, sb: StatusBayar): string {
     '',
     `Subtotal: ${formatRupiah(Number(p.subtotal))}`,
     ...(Number(p.biaya_admin) > 0 ? [`Biaya admin: ${formatRupiah(Number(p.biaya_admin))}`] : []),
+    ...(Number(p.diskon ?? 0) > 0 ? [`Diskon (${p.kode_referal}): −${formatRupiah(Number(p.diskon))}`] : []),
     `*Total: ${formatRupiah(Number(p.total))}*`,
     'Tanpa ongkir — dibawa langsung dari UAE ✈️',
     '',
@@ -193,6 +194,12 @@ export default function Invoice() {
               <div className="flex justify-between">
                 <dt className="text-gray-600">Biaya admin</dt>
                 <dd>{formatRupiah(Number(p.biaya_admin))}</dd>
+              </div>
+            )}
+            {Number(p.diskon ?? 0) > 0 && (
+              <div className="flex justify-between text-green-700">
+                <dt>Diskon ({p.kode_referal})</dt>
+                <dd>−{formatRupiah(Number(p.diskon))}</dd>
               </div>
             )}
             <div className="flex justify-between">

@@ -43,6 +43,14 @@ export function hitungTotal(items: ItemHitung[], p: PengaturanHarga = PRICING) {
   return { subtotal, biayaAdmin, total: subtotal + biayaAdmin };
 }
 
+/**
+ * Diskon kode referal — HARUS sama dengan fungsi SQL `buat_pesanan_referal`.
+ *   diskon = bulatkanKeBawah(subtotal × diskon% / 100, pembulatan)
+ */
+export function hitungDiskonReferal(subtotal: number, diskonPersen: number, p: PengaturanHarga = PRICING): number {
+  return Math.floor((subtotal * diskonPersen) / 100 / p.PEMBULATAN) * p.PEMBULATAN;
+}
+
 /** Total berat (kg) — hanya info bagasi untuk admin, TIDAK dipakai untuk harga. */
 export function hitungTotalBerat(items: { berat_kg: number; qty: number }[]): number {
   return Math.round(items.reduce((s, it) => s + it.berat_kg * it.qty, 0) * 100) / 100;

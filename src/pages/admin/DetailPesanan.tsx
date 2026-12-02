@@ -171,10 +171,22 @@ export default function DetailPesanan() {
                 <span>Biaya admin</span>
                 <span>{formatRupiah(Number(p.biaya_admin))}</span>
               </div>
+              {Number(p.diskon ?? 0) > 0 && (
+                <div className="flex justify-between text-green-700">
+                  <span>Diskon referal {p.kode_referal}</span>
+                  <span>−{formatRupiah(Number(p.diskon))}</span>
+                </div>
+              )}
               <div className="flex justify-between text-lg font-bold">
                 <span>Total</span>
                 <span className="text-navy">{formatRupiah(Number(p.total))}</span>
               </div>
+              {p.kode_referal && (
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>Komisi referal ({p.kode_referal})</span>
+                  <span>{formatRupiah(Number(p.komisi_referal ?? 0))}</span>
+                </div>
+              )}
               <div className="flex justify-between text-xs text-gray-500">
                 <span>Kurs saat pesan</span>
                 <span>1 AED = Rp{Number(p.kurs_aed_idr).toLocaleString('id-ID')}</span>

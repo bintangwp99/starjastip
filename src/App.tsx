@@ -3,6 +3,7 @@ import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import AdminGuard, { HanyaAdmin } from './components/AdminGuard';
 import AdminLayout from './components/AdminLayout';
 import Layout from './components/Layout';
+import SimpanReferal from './components/SimpanReferal';
 import { Kosong, Spinner } from './components/Umum';
 import Beranda from './pages/Beranda';
 import CekPesanan from './pages/CekPesanan';
@@ -21,6 +22,7 @@ const Invoice = lazy(() => import('./pages/admin/Invoice'));
 const KelolaStaf = lazy(() => import('./pages/admin/KelolaStaf'));
 const Login = lazy(() => import('./pages/admin/Login'));
 const RekapBelanja = lazy(() => import('./pages/admin/RekapBelanja'));
+const Referal = lazy(() => import('./pages/admin/Referal'));
 
 function GulirKeAtas() {
   const { pathname } = useLocation();
@@ -46,6 +48,7 @@ export default function App() {
   return (
     <>
       <GulirKeAtas />
+      <SimpanReferal />
       <Suspense fallback={<Spinner />}>
       <Routes>
         <Route element={<Layout />}>
@@ -67,6 +70,8 @@ export default function App() {
             {/* Admin & kasir */}
             <Route index element={<DaftarPesanan />} />
             <Route path="pesanan/:id" element={<DetailPesanan />} />
+            {/* Admin: kelola semua kode. Kasir: lihat komisi sendiri. */}
+            <Route path="referal" element={<Referal />} />
             {/* Khusus admin */}
             <Route element={<HanyaAdmin />}>
               <Route path="rekap" element={<RekapBelanja />} />

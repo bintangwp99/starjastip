@@ -6,6 +6,7 @@ import { PeringatanEnv } from './Layout';
 // hanyaAdmin = tidak tampil untuk kasir
 const MENU = [
   { ke: '/admin', teks: 'Pesanan', end: true, hanyaAdmin: false },
+  { ke: '/admin/referal', teks: 'Referal & Komisi', end: false, hanyaAdmin: false },
   { ke: '/admin/rekap', teks: 'Rekap Belanja', end: false, hanyaAdmin: true },
   { ke: '/admin/produk', teks: 'Produk', end: false, hanyaAdmin: true },
   { ke: '/admin/staf', teks: 'Staf', end: false, hanyaAdmin: true },

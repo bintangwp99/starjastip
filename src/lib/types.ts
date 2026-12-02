@@ -76,6 +76,9 @@ export interface Pesanan {
   diperbarui_pada: string;
   dikonfirmasi_oleh?: string | null;
   dikonfirmasi_pada?: string | null;
+  kode_referal?: string | null;
+  diskon?: number;
+  komisi_referal?: number;
   pemesan: Pemesan;
   item_pesanan?: ItemPesanan[];
 }
@@ -91,6 +94,30 @@ export interface Staf {
   dibuat_pada: string;
 }
 
+export interface KodeReferal {
+  kode: string;
+  nama_pemilik: string;
+  staf_id: string | null;
+  diskon_persen: number;
+  komisi_persen: number;
+  aktif: boolean;
+  dibuat_pada: string;
+}
+
+/** Baris hasil RPC rekap_referal (kode null = pesanan tanpa kode). */
+export interface RekapReferal {
+  kode: string | null;
+  nama_pemilik: string;
+  diskon_persen: number;
+  komisi_persen: number;
+  aktif: boolean;
+  jumlah_pesanan: number;
+  omzet: number;
+  total_diskon: number;
+  total_komisi: number;
+  laba_toko: number | null; // null untuk kasir
+}
+
 export interface RingkasanPesanan {
   kode: string;
   nama: string;
@@ -98,7 +125,9 @@ export interface RingkasanPesanan {
   metode_bayar: string;
   subtotal: number;
   biaya_admin: number;
+  diskon?: number;
+  kode_referal?: string | null;
   total: number;
   dibuat_pada: string;
-  items: { nama_produk: string; qty: number; harga_jual: number }[];
+  items:{ nama_produk: string; qty: number; harga_jual: number }[];
 }

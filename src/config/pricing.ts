@@ -5,8 +5,8 @@
 // =========================================================
 export const PRICING = {
   KURS_AED_KE_IDR: 5008.44, // 1 AED = Rp5.008,44 (kurs yang ditetapkan pemilik)
-  FEE_JASTIP_PERSEN: 15, // biaya jastip 15% dari harga barang
-  FEE_JASTIP_MINIMUM: 25000, // biaya jastip minimum per item (Rp)
+  FEE_JASTIP_PERSEN: 25, // biaya jastip 25% dari harga barang (harga umum, tanpa kode referal)
+  FEE_JASTIP_MINIMUM: 30000, // biaya jastip minimum per item (Rp)
   PEMBULATAN: 1000, // harga final dibulatkan ke atas ke kelipatan Rp1.000
   BIAYA_ADMIN_PESANAN: 0, // opsional, biaya admin per pesanan
 };

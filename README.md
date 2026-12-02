@@ -105,7 +105,10 @@ src/pages/admin/      halaman admin
 | 1 | `supabase/schema.sql` + `supabase/seed.sql` | Tabel, fungsi harga, produk awal |
 | 2 | `supabase/mfa-wajib.sql` | Wajib Google Authenticator (hanya untuk database lama; schema.sql terbaru sudah berisi ini) |
 | 3 | `supabase/staf-kasir.sql` | Peran **admin** & **kasir**, catat siapa yang konfirmasi pembayaran |
-| 4 | `supabase/wa-otomatis.sql` | (Opsional) WA otomatis via WhatsApp Cloud API |
+| 4 | `supabase/referal.sql` | Kode referal (DISKONOBI, DISKONGITAN), komisi, dan **fee jastip baru 25% / min Rp30.000** |
+| 5 | `supabase/wa-otomatis.sql` | (Opsional) WA otomatis via WhatsApp Cloud API |
+
+**Kode referal:** menu **Referal & Komisi** di admin. Link referal berbentuk `https://domain-anda/?ref=DISKONOBI` — kode otomatis terpasang di checkout. Diskon & komisi dihitung di database. Hubungkan kode ke akun kasir (tombol *Ubah*) agar kasir bisa melihat komisinya sendiri.
 
 **Edge Functions** (Supabase → Edge Functions → Deploy a new function → Via Editor, matikan "Verify JWT"):
 - `kelola-staf` ← isi `supabase/functions/kelola-staf/index.ts` (wajib untuk menu **Staf**)

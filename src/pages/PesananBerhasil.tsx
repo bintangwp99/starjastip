@@ -87,6 +87,12 @@ export default function PesananBerhasil() {
                 <span>{formatRupiah(ringkasan.biaya_admin)}</span>
               </div>
             )}
+            {Number(ringkasan.diskon ?? 0) > 0 && (
+              <div className="flex justify-between font-semibold text-green-700">
+                <span>Diskon {ringkasan.kode_referal}</span>
+                <span>−{formatRupiah(Number(ringkasan.diskon))}</span>
+              </div>
+            )}
             <div className="flex justify-between pt-1 text-lg font-bold">
               <span>Total</span>
               <span className="text-navy">{formatRupiah(ringkasan.total)}</span>

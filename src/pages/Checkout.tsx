@@ -6,7 +6,8 @@ import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { normalisasiProduk } from '../hooks/useProduk';
 import { usePoStatus } from '../hooks/usePoStatus';
-import { formatRupiah, hitungHargaJual } from '../lib/harga';
+import { formatRupiah, hitungDiskonReferal, hitungHargaJual } from '../lib/harga';
+import { KUNCI_REF } from '../components/SimpanReferal';
 import { pesanError, supabase } from '../lib/supabase';
 import type { Produk } from '../lib/types';
 import { bersihkanWa, validEmail, validWa } from '../lib/util';
@@ -73,6 +74,38 @@ export default function Checkout() {
   const [mengirim, setMengirim] = useState(false);
   const [errorKirim, setErrorKirim] = useState<string | null>(null);
   const terkirim = useRef(false);
+  const [inputRef, setInputRef] = useState(() => localStorage.getItem(KUNCI_REF) ?? '');
+  const [referal, setReferal] = useState<{ kode: string; diskon_persen: number } | null>(null);
+  const [cekRef, setCekRef] = useState<{ memuat: boolean; error: string | null }>({ memuat: false, error: null });
+
+  async function pakaiReferal(kode = inputRef) {
+    const k = kode.trim().toUpperCase();
+    if (!k) return;
+    setCekRef({ memuat: true, error: null });
+    const { data, error } = await supabase.rpc('cek_kode_referal', { p_kode: k });
+    if (error || !data) {
+      setReferal(null);
+      setCekRef({ memuat: false, error: error ? pesanError(error) : 'Kode referal tidak ditemukan atau sudah tidak berlaku' });
+      return;
+    }
+    const r = data as { kode: string; diskon_persen: number };
+    setReferal({ kode: r.kode, diskon_persen: Number(r.diskon_persen) });
+    setInputRef(r.kode);
+    localStorage.setItem(KUNCI_REF, r.kode);
+    setCekRef({ memuat: false, error: null });
+  }
+
+  function hapusReferal() {
+    setReferal(null);
+    setInputRef('');
+    localStorage.removeItem(KUNCI_REF);
+  }
+
+  // Kode dari link ?ref= dipasang otomatis.
+  useEffect(() => {
+    if (inputRef) pakaiReferal(inputRef);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Segarkan harga & stok produk di keranjang dari database.
   useEffect(() => {
@@ -96,6 +129,9 @@ export default function Checkout() {
   };
 
   const adaHabis = items.some((i) => i.produk.stok <= 0);
+  // Tampilan saja — diskon final dihitung ulang di database.
+  const diskon = referal ? hitungDiskonReferal(subtotal, referal.diskon_persen) : 0;
+  const totalAkhir = total - diskon;
 
   async function kirim(ev: FormEvent) {
     ev.preventDefault();
@@ -112,8 +148,8 @@ export default function Checkout() {
     }
     setMengirim(true);
     const noWa = bersihkanWa(form.no_wa);
-    // Hanya id & qty yang dikirim — harga dihitung ulang di database.
-    const { data, error: err } = await supabase.rpc('buat_pesanan', {
+    // Hanya id, qty & kode referal yang dikirim — harga & diskon dihitung ulang di database.
+    const dataPesanan = {
       data_pemesan: {
         nama: form.nama.trim(),
         no_wa: noWa,
@@ -126,7 +162,10 @@ export default function Checkout() {
       items: items.map((i) => ({ produk_id: i.produk.id, qty: i.qty })),
       metode_bayar: form.metode_bayar,
       catatan: form.catatan.trim() || null,
-    });
+    };
+    const { data, error: err } = referal
+      ? await supabase.rpc('buat_pesanan_referal', { ...dataPesanan, p_kode_referal: referal.kode })
+      : await supabase.rpc('buat_pesanan', dataPesanan);
     setMengirim(false);
 
     if (err || !data) {
@@ -137,6 +176,7 @@ export default function Checkout() {
     const wa4 = noWa.replace(/\D/g, '').slice(-4);
     sessionStorage.setItem(`starjastip_wa4_${kode}`, wa4);
     terkirim.current = true;
+    localStorage.removeItem(KUNCI_REF);
     kosongkan();
     navigate(`/pesanan/${kode}`, { replace: true });
   }
@@ -283,9 +323,50 @@ export default function Checkout() {
               <span>{formatRupiah(biayaAdmin)}</span>
             </div>
           )}
+          {diskon > 0 && (
+            <div className="flex justify-between text-sm font-semibold text-green-700">
+              <span>Diskon {referal?.kode} ({referal?.diskon_persen}%)</span>
+              <span>−{formatRupiah(diskon)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t pt-3 text-lg font-bold">
             <span>Total</span>
-            <span className="text-navy">{formatRupiah(total)}</span>
+            <span className="text-navy">{formatRupiah(totalAkhir)}</span>
+          </div>
+
+          <div className="rounded-xl border border-dashed border-emas bg-emas-light/50 p-3">
+            <label className="label" htmlFor="kode-referal">
+              Kode referal (opsional)
+            </label>
+            {referal ? (
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-mono font-bold text-green-700">✅ {referal.kode}</span>
+                <button type="button" className="text-xs font-semibold text-red-600 hover:underline" onClick={hapusReferal}>
+                  Hapus
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  id="kode-referal"
+                  className="input uppercase"
+                  placeholder="Mis. DISKON..."
+                  value={inputRef}
+                  maxLength={20}
+                  onChange={(e) => setInputRef(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      pakaiReferal();
+                    }
+                  }}
+                />
+                <button type="button" className="btn-garis shrink-0" onClick={() => pakaiReferal()} disabled={cekRef.memuat || !inputRef}>
+                  {cekRef.memuat ? '...' : 'Pakai'}
+                </button>
+              </div>
+            )}
+            {cekRef.error && <p className="mt-1 text-xs text-red-600">{cekRef.error}</p>}
           </div>
           <LabelTanpaOngkir />
 
