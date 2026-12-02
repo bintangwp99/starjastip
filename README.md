@@ -116,7 +116,7 @@ src/pages/admin/      halaman admin
 
 **Peran:** Admin = akses penuh. Kasir = hanya menu Pesanan: lihat detail, ubah status, konfirmasi pembayaran, cetak/kirim invoice.
 
-## 🤖 Kantor AI (Tahap 1 & 2) — konten IG, CS chat, laporan
+## 🤖 Kantor AI (Tahap 1–3) — konten IG, riset, CS chat, pesanan, laporan
 
 Menu **Admin → Kantor AI** (khusus admin). Karyawan AI:
 
@@ -128,6 +128,8 @@ Menu **Admin → Kantor AI** (khusus admin). Karyawan AI:
 | Laras | Admin Sosmed | Jadwal tayang, stiker link, checklist posting, template balasan DM |
 | Nadia | Customer Service | Draf balasan chat pembeli (WA/DM) dari data katalog & pesanan — Anda yang mengirim |
 | Dimas | Analis | Laporan penjualan + saran tindakan; angka dihitung dari database, AI hanya menafsirkan |
+| Putri | Riset Tren | Momen kalender 45 hari + data penjualan → ide konten (AI tanpa internet) |
+| Rani | Admin Pesanan | Pengingat bayar & kabar status via WA — **tanpa AI**, tidak memakai kuota |
 
 Nama bisa diganti di `src/config/kantorAi.ts` **dan** `supabase/functions/kantor-ai/index.ts`.
 
@@ -148,3 +150,7 @@ AI lewat **OpenRouter model gratis**: Rp0. **Rotasi model otomatis**: daftar mod
 - **CS Chat (Nadia):** tempel pesan pembeli (+ kode pesanan jika ada) → draf balasan → edit → salin → kirim manual. Nomor HP & email disamarkan sebelum dikirim ke AI; Nadia hanya melihat status, item & total pesanan (tanpa nama/alamat). Harga di balasan dicek otomatis; refund/komplain/nego selalu ditandai *perlu dicek admin*.
 - **Laporan (Dimas):** pilih periode → omzet, pesanan lunas, perkiraan laba kotor jasa, pesanan belum dibayar, produk terlaris, referal, stok menipis, dibandingkan periode sebelumnya → saran tindakan → tombol **Kirim ke Bima** mengisi arahan rapat konten.
 - Setelah update: jalankan ulang `supabase/kantor-ai.sql` (aman diulang) dan deploy ulang fungsi `kantor-ai`.
+
+**Tahap 3:**
+- **Riset Tren (Putri):** kalender momen (12.12, Natal, gajian, Ramadan, tutup PO, dll. — tanggal hari besar Islam perkiraan, ada di `MOMEN_TETAP` di fungsi `kantor-ai`) + penjualan 30 hari + catatan tren dari Anda → momen & ide konten → **Kirim ke Bima**. Model AI tidak membuka internet.
+- **Admin Pesanan (Rani):** daftar WA yang perlu dikirim hari ini — pengingat bayar (3 jam, 24 jam, 48 jam → konfirmasi terakhir → tinjau pembatalan 12 jam kemudian), kabar *dibelikan*/*dikirim*, minta ulasan (≤14 hari setelah selesai). Klik **Kirim via WhatsApp** membuka WA dengan pesan siap kirim & mencatatnya (tabel `pengingat_pesanan`). Aturan di `src/lib/pengingat.ts`. Data pembeli tidak dikirim ke AI.

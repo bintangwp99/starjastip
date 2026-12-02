@@ -1,5 +1,5 @@
 -- =========================================================
--- KANTOR AI — Tahap 1 (Manajer, Penulis, Desainer, Admin Sosmed) + Tahap 2 (CS, Analis)
+-- KANTOR AI — Tahap 1 (Manajer, Penulis, Desainer, Admin Sosmed) + Tahap 2 (CS, Analis) + Tahap 3 (Riset Tren, Admin Pesanan)
 -- Jalankan di SQL Editor Supabase (setelah staf-kasir.sql). Aman dijalankan ulang.
 -- Hanya ADMIN (sudah Google Authenticator) yang bisa melihat & mengubah.
 -- Karyawan AI bekerja lewat Edge Function "kantor-ai" (kunci server).
@@ -125,3 +125,39 @@ create policy "admin lihat laporan analis" on public.laporan_analis
   for select to authenticated using (public.admin_terverifikasi());
 create policy "admin hapus laporan analis" on public.laporan_analis
   for delete to authenticated using (public.admin_terverifikasi());
+
+-- =========================================================
+-- TAHAP 3 — Putri (Riset Tren) & Rani (Admin Pesanan)
+-- =========================================================
+
+-- Hasil riset Putri: kalender momen + ide konten.
+create table if not exists public.riset_tren (
+  id           bigint generated always as identity primary key,
+  catatan      text,
+  kalender     jsonb not null default '[]',
+  hasil        jsonb not null,
+  dibuat_pada  timestamptz not null default now()
+);
+create index if not exists riset_tren_waktu_idx on public.riset_tren (dibuat_pada desc);
+
+-- Catatan pesan WA yang sudah dikirim admin lewat Rani (pengingat bayar, kabar status).
+create table if not exists public.pengingat_pesanan (
+  id           bigint generated always as identity primary key,
+  pesanan_id   uuid not null references public.pesanan(id) on delete cascade,
+  jenis        text not null,
+  dikirim_pada timestamptz not null default now()
+);
+create index if not exists pengingat_pesanan_idx on public.pengingat_pesanan (pesanan_id);
+
+alter table public.riset_tren        enable row level security;
+alter table public.pengingat_pesanan enable row level security;
+
+drop policy if exists "admin lihat riset tren" on public.riset_tren;
+drop policy if exists "admin hapus riset tren" on public.riset_tren;
+drop policy if exists "admin kelola pengingat" on public.pengingat_pesanan;
+create policy "admin lihat riset tren" on public.riset_tren
+  for select to authenticated using (public.admin_terverifikasi());
+create policy "admin hapus riset tren" on public.riset_tren
+  for delete to authenticated using (public.admin_terverifikasi());
+create policy "admin kelola pengingat" on public.pengingat_pesanan
+  for all to authenticated using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());

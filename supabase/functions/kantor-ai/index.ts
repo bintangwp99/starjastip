@@ -1,5 +1,5 @@
 // =========================================================
-// Edge Function: kantor-ai — "karyawan AI" STARJASTIP (Tahap 1 & 2)
+// Edge Function: kantor-ai — "karyawan AI" STARJASTIP (Tahap 1–3)
 //
 //   Bima  (Manajer)      : rencana konten mingguan + pemeriksaan akhir
 //   Sekar (Penulis)      : naskah IG Story + caption
@@ -7,12 +7,15 @@
 //   Laras (Admin Sosmed) : jadwal, stiker link, balasan DM siap pakai
 //   Nadia (CS Chat)      : draf balasan chat pembeli (dikirim manual oleh admin)
 //   Dimas (Analis)       : laporan penjualan + saran (angka dihitung dari database)
+//   Putri (Riset Tren)   : momen kalender + data penjualan → ide konten
+//   (Rani, Admin Pesanan, bekerja di website tanpa AI — lihat PanelPesanan.tsx)
 //
 // Aksi (POST JSON):
 //   { aksi: 'rencana', jumlah: 1-7, mulai: 'YYYY-MM-DD', arahan?: string }
 //   { aksi: 'kerjakan', tugas_id: uuid }   → menjalankan SATU langkah berikutnya
 //   { aksi: 'balas_chat', pesan, kode_pesanan?, situs? }
 //   { aksi: 'laporan', dari: 'YYYY-MM-DD', sampai: 'YYYY-MM-DD' }
+//   { aksi: 'riset', catatan?: string }
 //   { aksi: 'status_model' } · { aksi: 'reset_model' }
 //
 // Secrets (Supabase → Edge Functions → Secrets):
@@ -1044,6 +1047,154 @@ Peranmu: DIMAS, Analis Bisnis. Kamu membaca data penjualan dan memberi saran yan
 }
 
 // ---------------------------------------------------------
+// 8) PUTRI — Riset Tren: momen kalender + data penjualan → ide konten
+// Catatan: model AI TIDAK mengakses internet. "Tren" disusun dari kalender
+// momen, data penjualan toko, pengetahuan umum model, dan catatan pemilik.
+// ---------------------------------------------------------
+
+/** Momen penting (tanggal YYYY-MM-DD). Hari besar Islam = PERKIRAAN, ikuti pengumuman resmi. */
+const MOMEN_TETAP: { tanggal: string; nama: string }[] = [
+  { tanggal: '2026-12-12', nama: 'Harbolnas 12.12' },
+  { tanggal: '2026-12-22', nama: 'Hari Ibu' },
+  { tanggal: '2026-12-25', nama: 'Natal & libur akhir tahun' },
+  { tanggal: '2026-12-31', nama: 'Malam Tahun Baru' },
+  { tanggal: '2027-01-01', nama: 'Tahun Baru 2027' },
+  { tanggal: '2027-01-06', nama: "Isra Mi'raj (perkiraan)" },
+  { tanggal: '2027-02-06', nama: 'Imlek' },
+  { tanggal: '2027-02-08', nama: 'Awal Ramadan 1448 H (perkiraan)' },
+  { tanggal: '2027-02-14', nama: 'Valentine' },
+  { tanggal: '2027-03-10', nama: 'Idul Fitri 1448 H (perkiraan)' },
+  { tanggal: '2027-05-16', nama: 'Idul Adha 1448 H (perkiraan)' },
+  { tanggal: '2027-06-06', nama: 'Tahun Baru Islam 1449 H (perkiraan)' },
+  { tanggal: '2027-08-17', nama: 'HUT RI' },
+  { tanggal: '2027-12-12', nama: 'Harbolnas 12.12' },
+  { tanggal: '2027-12-25', nama: 'Natal & libur akhir tahun' },
+];
+
+function momenMendatang(hariIni: string, rentangHari: number, tutup: Date | null) {
+  const batas = geserTgl(hariIni, rentangHari);
+  const daftarMomen = MOMEN_TETAP.filter((m) => m.tanggal >= hariIni && m.tanggal <= batas).map((m) => ({ ...m }));
+  // Gajian (tanggal 25) & awal bulan
+  for (let t = hariIni; t <= batas; t = geserTgl(t, 1)) {
+    if (t.endsWith('-25')) daftarMomen.push({ tanggal: t, nama: 'Gajian (tanggal 25)' });
+    if (t.endsWith('-01')) daftarMomen.push({ tanggal: t, nama: 'Awal bulan' });
+  }
+  if (tutup) {
+    const tglTutup = tglWibDari(tutup.toISOString());
+    if (tglTutup >= hariIni && tglTutup <= batas) daftarMomen.push({ tanggal: tglTutup, nama: 'PO batch ditutup (hari terakhir pesan)' });
+  }
+  return daftarMomen.sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+}
+
+async function risetTren(db: Db, catatan: string) {
+  const hariIni = hariIniWib();
+  const { produk, tutup } = await muatToko(db);
+  const momen = momenMendatang(hariIni, 45, tutup);
+  const [rows, { data: konten }] = await Promise.all([
+    ambilPesanan(db, geserTgl(hariIni, -29), hariIni),
+    db.from('tugas_konten').select('tanggal_tayang,tema').gte('tanggal_tayang', geserTgl(hariIni, -21)).order('tanggal_tayang'),
+  ]);
+  const stat = hitungStatistik(rows, produk, geserTgl(hariIni, -29), hariIni);
+
+  const schema = obj({
+    ringkasan: str('Gambaran singkat peluang 2-6 minggu ke depan, 2-3 kalimat'),
+    momen: arr(
+      obj({
+        tanggal: str('YYYY-MM-DD, harus dari daftar momen'),
+        nama: str('Nama momen'),
+        sudut: str('Sudut pandang jualan oleh-oleh UAE untuk momen ini, 1-2 kalimat'),
+        produk_ids: arr({ type: 'integer' }, '1-3 id produk yang cocok'),
+        mulai_promosi: str('Kapan mulai dipromosikan, YYYY-MM-DD'),
+      }),
+      '3-6 momen paling relevan',
+    ),
+    ide: arr(
+      obj({
+        judul: str('Ide konten IG Story, singkat'),
+        format: { type: 'string', enum: ['edukasi', 'jualan', 'urgensi', 'kenalan', 'interaktif'] },
+        alasan: str('Kenapa ide ini berpeluang, 1 kalimat'),
+        produk_ids: arr({ type: 'integer' }, '0-3 id produk'),
+      }),
+      '5-8 ide konten',
+    ),
+    arahan_bima: str('Arahan untuk Bima (manajer konten) minggu ini, 1-3 kalimat, maks 450 karakter'),
+  });
+
+  const isi = `Hari ini ${hariIni}.
+
+Momen 45 hari ke depan (tanggal hari besar Islam masih perkiraan):
+${momen.map((m) => `- ${m.tanggal}: ${m.nama}`).join('\n') || '- tidak ada'}
+
+Penjualan 30 hari terakhir (resmi dari database): ${stat.pesanan_lunas} pesanan lunas.
+Terlaris: ${stat.produk_terlaris.map((p) => `${p.nama} (${p.qty})`).join(', ') || 'belum ada'}.
+Belum ada yang pesan: ${stat.produk_belum_laku.join(', ') || '-'}.
+Stok menipis: ${stat.stok_menipis.map((s) => s.nama).join(', ') || '-'}.
+
+Konten 3 minggu terakhir (jangan diulang):
+${daftar<Record<string, unknown>>(konten).map((t) => `- ${t.tanggal_tayang}: ${t.tema}`).join('\n') || '- belum ada'}
+
+${catatan ? `Catatan tren dari pemilik (yang ia lihat di TikTok/IG/marketplace):\n${catatan}\n` : ''}
+Daftar produk aktif:
+${teksProduk(produk)}`;
+
+  const hasil = await tanyaAi<{
+    ringkasan: string;
+    momen: Record<string, unknown>[];
+    ide: Record<string, unknown>[];
+    arahan_bima: string;
+  }>(
+    `${konteksToko(tutup)}
+
+Peranmu: PUTRI, Riset Tren. Kamu mencari peluang konten & jualan dari momen kalender, kebiasaan belanja orang Indonesia (oleh-oleh, hampers, gajian, mudik), dan data penjualan toko.
+- Kamu TIDAK punya akses internet. Jangan mengaku melihat data viral/real-time, jangan menyebut angka statistik pasar, jangan mengarang nama akun/influencer/tren spesifik.
+- Pakai hanya momen dari daftar; jika memakai catatan pemilik, sebutkan bahwa itu dari catatan pemilik.
+- Pilih produk hanya dari daftar (pakai id). Ingat PO punya tanggal tutup; momen setelah tutup PO dipakai untuk "pre-order batch berikutnya" atau dilewati.`,
+    isi,
+    schema,
+    'medium',
+  );
+
+  const idValid = new Set(produk.map((p) => p.id));
+  const tglMomen = new Set(momen.map((m) => m.tanggal));
+  const riset = {
+    ringkasan: potong(hasil.ringkasan, 800),
+    momen: daftar<Record<string, unknown>>(hasil.momen)
+      .filter((m) => tglMomen.has(String(m.tanggal)))
+      .map((m) => ({
+        tanggal: String(m.tanggal),
+        nama: potong(m.nama, 120),
+        sudut: potong(m.sudut, 400),
+        produk_ids: angka(m.produk_ids).filter((id) => idValid.has(id)).slice(0, 3),
+        mulai_promosi: /^\d{4}-\d{2}-\d{2}$/.test(String(m.mulai_promosi)) ? String(m.mulai_promosi) : null,
+      }))
+      .slice(0, 6),
+    ide: daftar<Record<string, unknown>>(hasil.ide)
+      .map((i) => ({
+        judul: potong(i.judul, 160),
+        format: ['edukasi', 'jualan', 'urgensi', 'kenalan', 'interaktif'].includes(String(i.format)) ? String(i.format) : 'jualan',
+        alasan: potong(i.alasan, 300),
+        produk_ids: angka(i.produk_ids).filter((id) => idValid.has(id)).slice(0, 3),
+      }))
+      .filter((i) => i.judul)
+      .slice(0, 8),
+    arahan_bima: potong(hasil.arahan_bima, 500),
+  };
+  if (!riset.ringkasan && riset.ide.length === 0) throw new Error('Putri belum berhasil menyusun riset, coba lagi');
+
+  const { data: baris, error } = await db
+    .from('riset_tren')
+    .insert({ catatan: catatan || null, kalender: momen, hasil: riset })
+    .select('*')
+    .single();
+  if (error) throw new Error(`Gagal menyimpan riset: ${error.message}`);
+  await db.from('log_kantor_ai').insert({
+    karyawan: 'Putri',
+    pesan: `Riset tren: ${riset.momen.length} momen & ${riset.ide.length} ide konten · model: ${modelTerakhir}`,
+  });
+  return baris;
+}
+
+// ---------------------------------------------------------
 // Menjalankan satu langkah berikutnya sesuai status tugas
 // ---------------------------------------------------------
 async function kerjakan(db: Db, id: string) {
@@ -1162,6 +1313,9 @@ Deno.serve(async (req) => {
       const tgl = /^\d{4}-\d{2}-\d{2}$/;
       if (!tgl.test(String(body.dari)) || !tgl.test(String(body.sampai))) return json(400, { error: 'Tanggal tidak valid' });
       return json(200, { ok: true, laporan: await buatLaporan(db, String(body.dari), String(body.sampai)) });
+    }
+    if (body.aksi === 'riset') {
+      return json(200, { ok: true, riset: await risetTren(db, potong(body.catatan, 1000)) });
     }
     return json(400, { error: 'Aksi tidak dikenal' });
   } catch (e) {

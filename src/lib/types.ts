@@ -229,3 +229,17 @@ export interface LaporanAnalis {
   };
   dibuat_pada: string;
 }
+
+// ---- Kantor AI tahap 3 ----
+export interface RisetTren {
+  id: number;
+  catatan: string | null;
+  kalender: { tanggal: string; nama: string }[];
+  hasil: {
+    ringkasan: string;
+    momen: { tanggal: string; nama: string; sudut: string; produk_ids: number[]; mulai_promosi: string | null }[];
+    ide: { judul: string; format: string; alasan: string; produk_ids: number[] }[];
+    arahan_bima: string;
+  };
+  dibuat_pada: string;
+}

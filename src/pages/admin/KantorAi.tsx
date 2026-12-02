@@ -1,33 +1,24 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { KotakError, Spinner } from "../../components/Umum";
-import {
-  KARYAWAN_AI,
-  LABEL_STATUS_KONTEN,
-  PENGERJA,
-} from "../../config/kantorAi";
-import { useToast } from "../../context/ToastContext";
-import { panggilFungsi } from "../../lib/fungsi";
-import { pesanError, supabase } from "../../lib/supabase";
-import type { LogKantorAi, Produk, TugasKonten } from "../../lib/types";
-import { formatTanggal } from "../../lib/util";
-import DetailKonten, { tglTayang } from "./kantor/DetailKonten";
-import PanelAnalis from "./kantor/PanelAnalis";
-import PanelCs from "./kantor/PanelCs";
-import PanelModel from "./kantor/PanelModel";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { KotakError, Spinner } from '../../components/Umum';
+import { KARYAWAN_AI, LABEL_STATUS_KONTEN, PENGERJA } from '../../config/kantorAi';
+import { useToast } from '../../context/ToastContext';
+import { panggilFungsi } from '../../lib/fungsi';
+import { pesanError, supabase } from '../../lib/supabase';
+import type { LogKantorAi, Produk, TugasKonten } from '../../lib/types';
+import { formatTanggal } from '../../lib/util';
+import DetailKonten, { tglTayang } from './kantor/DetailKonten';
+import PanelAnalis from './kantor/PanelAnalis';
+import PanelCs from './kantor/PanelCs';
+import PanelModel from './kantor/PanelModel';
+import PanelPesanan from './kantor/PanelPesanan';
+import PanelRiset from './kantor/PanelRiset';
 
-const besok = () =>
-  new Date(Date.now() + 7 * 3600_000 + 864e5).toISOString().slice(0, 10);
+const besok = () => new Date(Date.now() + 7 * 3600_000 + 864e5).toISOString().slice(0, 10);
 
 const WARNA_STATUS: Record<string, string> = {
-  menunggu_persetujuan: "bg-emas-light text-navy",
-  disetujui: "bg-green-100 text-green-800",
-  diposting: "bg-gray-200 text-gray-600",
+  menunggu_persetujuan: 'bg-emas-light text-navy',
+  disetujui: 'bg-green-100 text-green-800',
+  diposting: 'bg-gray-200 text-gray-600',
 };
 
 export default function KantorAi() {
@@ -38,7 +29,7 @@ export default function KantorAi() {
   const [memuat, setMemuat] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dipilih, setDipilih] = useState<string | null>(null);
-  const [form, setForm] = useState({ jumlah: 3, mulai: besok(), arahan: "" });
+  const [form, setForm] = useState({ jumlah: 3, mulai: besok(), arahan: '' });
   const [rapat, setRapat] = useState(false);
   // Karyawan yang sedang bekerja + tugasnya (proses berjalan di browser, satu per satu).
   const [kerja, setKerja] = useState<{
@@ -47,51 +38,40 @@ export default function KantorAi() {
   } | null>(null);
   const berhenti = useRef(false);
   const [segarkanModel, setSegarkanModel] = useState(0);
-  const [tab, setTab] = useState<"konten" | "cs" | "analis">("konten");
+  const [tab, setTab] = useState<'konten' | 'riset' | 'cs' | 'pesanan' | 'analis'>('konten');
   // Nadia/Dimas sedang bekerja (di luar alur konten).
   const [sibukLain, setSibukLain] = useState<string | null>(null);
 
   const sibukNadia = useCallback((b: boolean) => {
-    setSibukLain(b ? "Nadia" : null);
+    setSibukLain(b ? 'Nadia' : null);
+    if (!b) setSegarkanModel((n) => n + 1);
+  }, []);
+  const sibukPutri = useCallback((b: boolean) => {
+    setSibukLain(b ? 'Putri' : null);
     if (!b) setSegarkanModel((n) => n + 1);
   }, []);
   const sibukDimas = useCallback((b: boolean) => {
-    setSibukLain(b ? "Dimas" : null);
+    setSibukLain(b ? 'Dimas' : null);
     if (!b) setSegarkanModel((n) => n + 1);
   }, []);
   const kirimArahan = useCallback((teks: string) => {
     setForm((f) => ({ ...f, arahan: teks.slice(0, 500) }));
-    setTab("konten");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTab('konten');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const muat = useCallback(async () => {
     const [t, l, p] = await Promise.all([
-      supabase
-        .from("tugas_konten")
-        .select("*")
-        .order("tanggal_tayang", { ascending: false })
-        .limit(60),
-      supabase
-        .from("log_kantor_ai")
-        .select("*")
-        .order("dibuat_pada", { ascending: false })
-        .limit(25),
-      supabase.from("produk").select("*"),
+      supabase.from('tugas_konten').select('*').order('tanggal_tayang', { ascending: false }).limit(60),
+      supabase.from('log_kantor_ai').select('*').order('dibuat_pada', { ascending: false }).limit(25),
+      supabase.from('produk').select('*'),
     ]);
     const err = t.error ?? l.error ?? p.error;
     if (err) setError(pesanError(err));
     else {
       setTugas(t.data as TugasKonten[]);
       setLog(l.data as LogKantorAi[]);
-      setProdukMap(
-        new Map(
-          (p.data as Produk[]).map((x) => [
-            x.id,
-            { ...x, harga_aed: Number(x.harga_aed) },
-          ]),
-        ),
-      );
+      setProdukMap(new Map((p.data as Produk[]).map((x) => [x.id, { ...x, harga_aed: Number(x.harga_aed) }])));
       setError(null);
     }
     setMemuat(false);
@@ -106,35 +86,21 @@ export default function KantorAi() {
     berhenti.current = false;
     for (const id of ids) {
       // Ambil status terbaru dari database (state halaman bisa tertinggal, mis. setelah minta revisi).
-      const { data: awal } = await supabase
-        .from("tugas_konten")
-        .select("status")
-        .eq("id", id)
-        .single();
-      let status = (awal?.status as string) ?? "";
+      const { data: awal } = await supabase.from('tugas_konten').select('status').eq('id', id).single();
+      let status = (awal?.status as string) ?? '';
       let ulang = 0;
       while (PENGERJA[status] && !berhenti.current) {
         setKerja({ karyawan: PENGERJA[status], tugasId: id });
-        const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>(
-          "kantor-ai",
-          { aksi: "kerjakan", tugas_id: id },
-        );
+        const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'kerjakan', tugas_id: id });
         if (error || !data) {
           // Model sibuk → server sudah pindah model; tunggu sebentar lalu lanjut otomatis (maks. 3x).
-          if (
-            error &&
-            /sibuk|istirahat/i.test(error) &&
-            !/Kuota harian/i.test(error) &&
-            ulang < 3
-          ) {
+          if (error && /sibuk|istirahat/i.test(error) && !/Kuota harian/i.test(error) && ulang < 3) {
             ulang++;
-            toast(
-              `${PENGERJA[status]}: model sibuk, mencoba model lain (${ulang}/3)...`,
-            );
+            toast(`${PENGERJA[status]}: model sibuk, mencoba model lain (${ulang}/3)...`);
             await new Promise((r) => setTimeout(r, 20_000));
             continue;
           }
-          toast(`${PENGERJA[status]}: ${error}`, "error");
+          toast(`${PENGERJA[status]}: ${error}`, 'error');
           setKerja(null);
           setSegarkanModel((n) => n + 1);
           await muat();
@@ -148,48 +114,40 @@ export default function KantorAi() {
     setKerja(null);
     setSegarkanModel((n) => n + 1);
     await muat();
-    if (!berhenti.current)
-      toast("Tim AI selesai — konten menunggu persetujuan Anda ✅");
+    if (!berhenti.current) toast('Tim AI selesai — konten menunggu persetujuan Anda ✅');
   }
 
   async function mintaRencana(e: FormEvent) {
     e.preventDefault();
     setRapat(true);
-    setKerja({ karyawan: "Bima", tugasId: "" });
+    setKerja({ karyawan: 'Bima', tugasId: '' });
     const { data, error } = await panggilFungsi<{
       jumlah: number;
       ringkasan: string;
-    }>("kantor-ai", { aksi: "rencana", ...form });
+    }>('kantor-ai', { aksi: 'rencana', ...form });
     setRapat(false);
     setKerja(null);
-    if (error || !data) return toast(error ?? "Gagal membuat rencana", "error");
+    if (error || !data) return toast(error ?? 'Gagal membuat rencana', 'error');
     toast(`Bima menyusun ${data.jumlah} rencana konten`);
     await muat();
   }
 
   async function ubah(id: string, perubahan: Partial<TugasKonten>) {
-    const { data, error } = await supabase
-      .from("tugas_konten")
-      .update(perubahan)
-      .eq("id", id)
-      .select("*")
-      .single();
+    const { data, error } = await supabase.from('tugas_konten').update(perubahan).eq('id', id).select('*').single();
     if (error) {
-      toast(pesanError(error), "error");
+      toast(pesanError(error), 'error');
       return false;
     }
-    setTugas((lama) =>
-      lama.map((x) => (x.id === id ? (data as TugasKonten) : x)),
-    );
-    if (perubahan.status === "revisi") jalankan([id]);
+    setTugas((lama) => lama.map((x) => (x.id === id ? (data as TugasKonten) : x)));
+    if (perubahan.status === 'revisi') jalankan([id]);
     return true;
   }
 
   async function hapus(id: string) {
-    const { error } = await supabase.from("tugas_konten").delete().eq("id", id);
-    if (error) return toast(pesanError(error), "error");
+    const { error } = await supabase.from('tugas_konten').delete().eq('id', id);
+    if (error) return toast(pesanError(error), 'error');
     setDipilih(null);
-    toast("Konten dihapus");
+    toast('Konten dihapus');
     muat();
   }
 
@@ -198,9 +156,7 @@ export default function KantorAi() {
     return (
       <KotakError
         pesan={
-          /tugas_konten|log_kantor_ai/.test(error)
-            ? "Tabel Kantor AI belum ada. Jalankan supabase/kantor-ai.sql di SQL Editor."
-            : error
+          /tugas_konten|log_kantor_ai/.test(error) ? 'Tabel Kantor AI belum ada. Jalankan supabase/kantor-ai.sql di SQL Editor.' : error
         }
         onUlang={muat}
       />
@@ -214,33 +170,25 @@ export default function KantorAi() {
       <div>
         <h1 className="text-2xl font-bold">Kantor AI</h1>
         <p className="mt-1 text-sm text-gray-600">
-          Tim AI untuk konten IG Story, balasan chat, dan laporan penjualan.
-          Mereka menyiapkan, <b>Anda yang memeriksa & mengirim</b>.
+          Tim AI untuk konten IG Story, riset tren, balasan chat, pengingat pesanan, dan laporan penjualan. Mereka menyiapkan, <b>Anda yang memeriksa & mengirim</b>.
         </p>
       </div>
 
       {/* Karyawan */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {KARYAWAN_AI.map((k) => {
           const aktif = kerja?.karyawan === k.nama || sibukLain === k.nama;
           return (
-            <div
-              key={k.nama}
-              className={`kartu p-4 transition ${aktif ? "ring-2 ring-emas" : ""}`}
-            >
+            <div key={k.nama} className={`kartu p-4 transition ${aktif ? 'ring-2 ring-emas' : ''}`}>
               <div className="flex items-center gap-3">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-navy-light text-2xl">
-                  {k.ikon}
-                </span>
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-navy-light text-2xl">{k.ikon}</span>
                 <div>
                   <p className="font-bold">{k.nama}</p>
                   <p className="text-xs text-gray-500">{k.peran}</p>
                 </div>
               </div>
-              <p
-                className={`mt-3 text-xs ${aktif ? "font-semibold text-emas-dark" : "text-gray-500"}`}
-              >
-                {aktif ? "⏳ Sedang bekerja..." : k.tugas}
+              <p className={`mt-3 text-xs ${aktif ? 'font-semibold text-emas-dark' : 'text-gray-500'}`}>
+                {aktif ? '⏳ Sedang bekerja...' : k.tugas}
               </p>
             </div>
           );
@@ -251,27 +199,29 @@ export default function KantorAi() {
       <div className="flex gap-1 overflow-x-auto border-b">
         {(
           [
-            ["konten", "🎬 Konten IG Story"],
-            ["cs", "💬 CS Chat (Nadia)"],
-            ["analis", "📊 Laporan (Dimas)"],
+            ['konten', '🎬 Konten IG Story'],
+            ['riset', '🔎 Riset Tren (Putri)'],
+            ['cs', '💬 CS Chat (Nadia)'],
+            ['pesanan', '📦 Admin Pesanan (Rani)'],
+            ['analis', '📊 Laporan (Dimas)'],
           ] as const
         ).map(([id, label]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-semibold ${tab === id ? "border-emas text-navy" : "border-transparent text-gray-500 hover:text-navy"}`}
+            className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-semibold ${tab === id ? 'border-emas text-navy' : 'border-transparent text-gray-500 hover:text-navy'}`}
           >
             {label}
           </button>
         ))}
       </div>
 
-      {tab === "cs" && <PanelCs onSibuk={sibukNadia} />}
-      {tab === "analis" && (
-        <PanelAnalis onSibuk={sibukDimas} onArahan={kirimArahan} />
-      )}
+      {tab === 'riset' && <PanelRiset produkMap={produkMap} onSibuk={sibukPutri} onArahan={kirimArahan} />}
+      {tab === 'cs' && <PanelCs onSibuk={sibukNadia} />}
+      {tab === 'pesanan' && <PanelPesanan />}
+      {tab === 'analis' && <PanelAnalis onSibuk={sibukDimas} onArahan={kirimArahan} />}
 
-      {tab === "konten" && (
+      {tab === 'konten' && (
         <>
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Rapat mingguan */}
@@ -280,13 +230,7 @@ export default function KantorAi() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="label">Jumlah story</label>
-                  <select
-                    className="input"
-                    value={form.jumlah}
-                    onChange={(e) =>
-                      setForm({ ...form, jumlah: Number(e.target.value) })
-                    }
-                  >
+                  <select className="input" value={form.jumlah} onChange={(e) => setForm({ ...form, jumlah: Number(e.target.value) })}>
                     {[1, 2, 3, 4, 5, 6, 7].map((n) => (
                       <option key={n} value={n}>
                         {n} hari
@@ -296,14 +240,7 @@ export default function KantorAi() {
                 </div>
                 <div>
                   <label className="label">Mulai tanggal</label>
-                  <input
-                    className="input"
-                    type="date"
-                    value={form.mulai}
-                    onChange={(e) =>
-                      setForm({ ...form, mulai: e.target.value })
-                    }
-                  />
+                  <input className="input" type="date" value={form.mulai} onChange={(e) => setForm({ ...form, mulai: e.target.value })} />
                 </div>
               </div>
               <div>
@@ -318,31 +255,20 @@ export default function KantorAi() {
                 />
               </div>
               <button className="btn-utama w-full" disabled={rapat || !!kerja}>
-                {rapat
-                  ? "Bima sedang menyusun rencana..."
-                  : "Minta Bima susun rencana"}
+                {rapat ? 'Bima sedang menyusun rencana...' : 'Minta Bima susun rencana'}
               </button>
               {belumSelesai.length > 0 &&
                 (kerja ? (
-                  <button
-                    type="button"
-                    className="btn-halus w-full"
-                    onClick={() => (berhenti.current = true)}
-                  >
+                  <button type="button" className="btn-halus w-full" onClick={() => (berhenti.current = true)}>
                     ⏸ Hentikan setelah langkah ini
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn-emas w-full"
-                    onClick={() => jalankan(belumSelesai)}
-                  >
+                  <button type="button" className="btn-emas w-full" onClick={() => jalankan(belumSelesai)}>
                     ▶ Kerjakan semua ({belumSelesai.length} konten)
                   </button>
                 ))}
               <p className="text-xs text-gray-500">
-                Setiap konten melewati Sekar → Arka → Laras → Bima (±1–2 menit).
-                Biarkan halaman ini terbuka selama tim bekerja.
+                Setiap konten melewati Sekar → Arka → Laras → Bima (±1–2 menit). Biarkan halaman ini terbuka selama tim bekerja.
               </p>
             </form>
 
@@ -350,34 +276,28 @@ export default function KantorAi() {
             <section className="kartu p-5 lg:col-span-2">
               <h2 className="mb-3 text-lg font-bold">📋 Papan Konten</h2>
               {tugas.length === 0 ? (
-                <p className="text-sm text-gray-500">
-                  Belum ada konten. Mulai dengan rapat bersama Bima.
-                </p>
+                <p className="text-sm text-gray-500">Belum ada konten. Mulai dengan rapat bersama Bima.</p>
               ) : (
                 <ul className="divide-y">
                   {tugas.map((t) => (
                     <li key={t.id}>
                       <button
-                        className={`flex w-full flex-wrap items-center gap-3 py-3 text-left text-sm hover:bg-navy-soft ${dipilih === t.id ? "bg-navy-soft" : ""}`}
-                        onClick={() =>
-                          setDipilih(dipilih === t.id ? null : t.id)
-                        }
+                        className={`flex w-full flex-wrap items-center gap-3 py-3 text-left text-sm hover:bg-navy-soft ${dipilih === t.id ? 'bg-navy-soft' : ''}`}
+                        onClick={() => setDipilih(dipilih === t.id ? null : t.id)}
                       >
                         <span className="w-36 shrink-0 text-xs text-gray-500">
                           {tglTayang(t.tanggal_tayang)}
                           <br />
                           {t.jam_tayang} WIB
                         </span>
-                        <span className="min-w-[160px] flex-1 font-medium">
-                          {t.tema}
-                        </span>
+                        <span className="min-w-[160px] flex-1 font-medium">{t.tema}</span>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA_STATUS[t.status] ?? "bg-navy-light text-navy"}`}
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${WARNA_STATUS[t.status] ?? 'bg-navy-light text-navy'}`}
                         >
                           {kerja?.tugasId === t.id
                             ? `⏳ ${kerja.karyawan} bekerja...`
                             : t.error
-                              ? "⚠️ Gagal"
+                              ? '⚠️ Gagal'
                               : (LABEL_STATUS_KONTEN[t.status] ?? t.status)}
                         </span>
                       </button>
@@ -413,9 +333,7 @@ export default function KantorAi() {
           <ul className="space-y-2 text-sm">
             {log.map((l) => (
               <li key={l.id} className="flex gap-3">
-                <span className="w-28 shrink-0 text-xs text-gray-400">
-                  {formatTanggal(l.dibuat_pada)}
-                </span>
+                <span className="w-28 shrink-0 text-xs text-gray-400">{formatTanggal(l.dibuat_pada)}</span>
                 <span>
                   <b>{l.karyawan}</b>: {l.pesan}
                 </span>

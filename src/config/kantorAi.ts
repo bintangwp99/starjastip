@@ -1,5 +1,5 @@
 // =========================================================
-// KANTOR AI — daftar karyawan AI (Tahap 1 & 2).
+// KANTOR AI — daftar karyawan AI (Tahap 1–3).
 // Nama boleh diganti di sini; ganti juga di supabase/functions/kantor-ai/index.ts
 // agar nama di prompt & log sama.
 // =========================================================
@@ -10,6 +10,8 @@ export const KARYAWAN_AI = [
   { nama: 'Laras', peran: 'Admin Sosmed', ikon: '📱', tugas: 'Jadwal tayang, stiker & balasan DM' },
   { nama: 'Nadia', peran: 'Customer Service', ikon: '💬', tugas: 'Menyiapkan draf balasan chat pembeli' },
   { nama: 'Dimas', peran: 'Analis', ikon: '📊', tugas: 'Laporan penjualan & saran mingguan' },
+  { nama: 'Putri', peran: 'Riset Tren', ikon: '🔎', tugas: 'Momen kalender & ide konten' },
+  { nama: 'Rani', peran: 'Admin Pesanan', ikon: '📦', tugas: 'Pengingat bayar & kabar status (tanpa AI)' },
 ] as const;
 
 /** Status tugas → karyawan yang sedang/akan mengerjakan. */
