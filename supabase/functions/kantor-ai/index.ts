@@ -1,14 +1,19 @@
 // =========================================================
-// Edge Function: kantor-ai — "karyawan AI" STARJASTIP (Tahap 1)
+// Edge Function: kantor-ai — "karyawan AI" STARJASTIP (Tahap 1 & 2)
 //
 //   Bima  (Manajer)      : rencana konten mingguan + pemeriksaan akhir
 //   Sekar (Penulis)      : naskah IG Story + caption
 //   Arka  (Desainer)     : tata letak slide story (dirender di website)
 //   Laras (Admin Sosmed) : jadwal, stiker link, balasan DM siap pakai
+//   Nadia (CS Chat)      : draf balasan chat pembeli (dikirim manual oleh admin)
+//   Dimas (Analis)       : laporan penjualan + saran (angka dihitung dari database)
 //
 // Aksi (POST JSON):
 //   { aksi: 'rencana', jumlah: 1-7, mulai: 'YYYY-MM-DD', arahan?: string }
 //   { aksi: 'kerjakan', tugas_id: uuid }   → menjalankan SATU langkah berikutnya
+//   { aksi: 'balas_chat', pesan, kode_pesanan?, situs? }
+//   { aksi: 'laporan', dari: 'YYYY-MM-DD', sampai: 'YYYY-MM-DD' }
+//   { aksi: 'status_model' } · { aksi: 'reset_model' }
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   OPENROUTER_API_KEY  ← kunci API dari openrouter.ai/keys
@@ -699,6 +704,345 @@ ${otomatis.length ? `\nPemeriksaan otomatis menemukan:\n- ${otomatis.join('\n- '
   };
 }
 
+// =========================================================
+// TAHAP 2 — NADIA (CS Chat) & DIMAS (Analis)
+// =========================================================
+
+/** Jumlah Rupiah dalam teks yang tidak ada di daftar angka yang diizinkan. */
+function rupiahAsing(teks: string, boleh: Set<number>): string[] {
+  const asing: string[] = [];
+  for (const m of teks.matchAll(/Rp\s?([\d.]+)/gi)) {
+    const nilai = Number(m[1].replace(/\./g, ''));
+    if (nilai > 0 && !boleh.has(nilai)) asing.push(m[0]);
+  }
+  return [...new Set(asing)];
+}
+
+/** Sembunyikan nomor HP & email sebelum teks dikirim ke model AI. */
+function samarkan(teks: string) {
+  return teks
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+    .replace(/(\+?\d[\d\s-]{8,}\d)/g, '[nomor]');
+}
+
+const STATUS_LUNAS = ['dibayar', 'dibelikan', 'dikirim', 'selesai'];
+const LABEL_STATUS: Record<string, string> = {
+  menunggu_pembayaran: 'menunggu pembayaran',
+  dibayar: 'sudah dibayar, menunggu dibelikan di UAE',
+  dibelikan: 'sudah dibelikan di UAE, menunggu dibawa pulang',
+  dikirim: 'sudah dikirim ke alamat pembeli',
+  selesai: 'selesai',
+  dibatalkan: 'dibatalkan',
+};
+
+const FAQ_TOKO = `Ketentuan toko (dari halaman Syarat & Ketentuan):
+- Harga sudah termasuk jasa titip. Tidak ada ongkir internasional. Ongkir domestik dari kota kedatangan ke alamat pembeli (jika ada) diinformasikan admin via WhatsApp.
+- Pembayaran via QRIS, lunas atau DP sesuai kesepakatan dengan admin. Pesanan diproses setelah pembayaran dikonfirmasi admin. Pesanan yang belum dibayar 2×24 jam dapat dibatalkan.
+- Estimasi barang tiba di Indonesia 1–2 minggu setelah PO ditutup, lalu dikirim ke alamat pembeli. Estimasi bisa berubah (jadwal penerbangan dll).
+- Barang TIDAK bisa dibatalkan setelah dibelikan di UAE. Jika barang tidak tersedia di toko, dana item itu dikembalikan penuh atau ditawarkan pengganti.
+- Cara pesan: buka website → pilih produk di Katalog → Keranjang → Checkout isi data → bayar QRIS → konfirmasi via WhatsApp. Status pesanan bisa dicek di menu "Cek Pesanan" (kode pesanan + 4 digit terakhir nomor WA).`;
+
+// ---------------------------------------------------------
+// 6) NADIA — CS Chat: draf balasan untuk pesan pembeli
+// ---------------------------------------------------------
+async function balasChat(db: Db, pesanAsli: string, kodeInput: string, situs: string) {
+  const { produk, tutup } = await muatToko(db);
+  const pesan = samarkan(pesanAsli);
+
+  // Kode pesanan dari isian atau terdeteksi di pesan pembeli.
+  const kode = (kodeInput || pesanAsli.match(/STJ-\d{6}-[A-Z0-9]{4}/i)?.[0] || '').toUpperCase();
+  let infoPesanan = '';
+  const bolehRp = new Set<number>();
+  for (const p of produk) for (let q = 1; q <= 10; q++) bolehRp.add(p.harga_jual * q);
+
+  if (kode) {
+    const { data: ps } = await db
+      .from('pesanan')
+      .select('kode,status,subtotal,diskon,total,dibuat_pada,item_pesanan(nama_produk,qty,harga_jual)')
+      .eq('kode', kode)
+      .maybeSingle();
+    if (ps) {
+      const item = daftar<Record<string, unknown>>(ps.item_pesanan);
+      [ps.subtotal, ps.diskon, ps.total].forEach((n) => bolehRp.add(Number(n)));
+      item.forEach((i) => {
+        bolehRp.add(Number(i.harga_jual));
+        bolehRp.add(Number(i.harga_jual) * Number(i.qty));
+      });
+      // Hanya data pesanan yang dibutuhkan — TANPA nama, alamat, atau nomor WA pembeli.
+      infoPesanan = `Data pesanan ${ps.kode} (resmi dari database):
+- Status: ${LABEL_STATUS[ps.status as string] ?? ps.status}
+- Dibuat: ${tglWib(new Date(ps.dibuat_pada as string))} WIB
+- Item: ${item.map((i) => `${i.nama_produk} ×${i.qty} @ ${formatRp(Number(i.harga_jual))}`).join('; ')}
+- Subtotal ${formatRp(Number(ps.subtotal))}${Number(ps.diskon) > 0 ? `, diskon ${formatRp(Number(ps.diskon))}` : ''}, total ${formatRp(Number(ps.total))}`;
+    } else {
+      infoPesanan = `Kode pesanan ${kode} TIDAK ditemukan di database. Minta pembeli mengecek ulang kodenya.`;
+    }
+  }
+
+  const schema = obj({
+    balasan: str('Draf balasan siap kirim ke pembeli (WhatsApp/DM IG), maks 900 karakter'),
+    niat: { type: 'string', enum: ['tanya_produk', 'cara_pesan', 'status_pesanan', 'pembayaran', 'keluhan', 'lainnya'] },
+    perlu_admin: { type: 'boolean', description: 'true jika butuh keputusan/tindakan manusia (refund, komplain, nego, data tidak ada)' },
+    alasan_perlu_admin: str('Jika perlu_admin true: apa yang harus dicek/diputuskan pemilik. Kosongkan jika false.'),
+    produk_ids: arr({ type: 'integer' }, 'id produk yang dibahas, boleh kosong'),
+  });
+
+  const isi = `Hari ini ${hariIniWib()}. Pesan dari pembeli:
+"""
+${pesan}
+"""
+
+${infoPesanan || 'Pembeli tidak menyebut kode pesanan.'}
+
+Link yang boleh dipakai: katalog ${situs}/katalog · cek pesanan ${situs}/cek-pesanan
+
+${FAQ_TOKO}
+
+Daftar produk aktif (harga resmi):
+${teksProduk(produk)}`;
+
+  const hasil = await tanyaAi<{
+    balasan: string;
+    niat: string;
+    perlu_admin: boolean;
+    alasan_perlu_admin: string;
+    produk_ids: number[];
+  }>(
+    `${konteksToko(tutup)}
+
+Peranmu: NADIA, Customer Service. Kamu menyiapkan DRAF balasan chat pembeli; pemilik toko yang akan membaca dan mengirimnya.
+- Jawab hanya berdasarkan data di atas. Jika informasinya tidak ada (mis. ongkir domestik ke kota tertentu, produk yang tidak ada di katalog, stok di toko UAE), katakan akan dicek admin dan set perlu_admin=true.
+- Jangan menjanjikan refund, diskon, atau pengecualian aturan; itu keputusan pemilik (perlu_admin=true).
+- Untuk keluhan: minta maaf dengan tulus, tunjukkan empati, katakan akan segera ditindaklanjuti (perlu_admin=true).
+- Jangan meminta data pribadi lewat chat kecuali kode pesanan.
+- Sapa dengan "Kak", singkat, ramah, dan akhiri dengan ajakan/langkah berikutnya yang jelas.`,
+    isi,
+    schema,
+    'low',
+  );
+
+  const balasan = potong(hasil.balasan, 1500);
+  if (!balasan) throw new Error('Nadia belum berhasil menyusun balasan, coba lagi');
+  const asing = rupiahAsing(balasan, bolehRp);
+  const peringatan = asing.map((r) => `Harga "${r}" tidak cocok dengan data website — cek sebelum dikirim`);
+  if (kode && !infoPesanan.startsWith('Data')) peringatan.push(`Kode ${kode} tidak ditemukan`);
+  const niat = ['tanya_produk', 'cara_pesan', 'status_pesanan', 'pembayaran', 'keluhan', 'lainnya'].includes(hasil.niat)
+    ? hasil.niat
+    : 'lainnya';
+  const perluAdmin = hasil.perlu_admin === true || niat === 'keluhan' || peringatan.length > 0;
+
+  const { data: baris, error } = await db
+    .from('balasan_cs')
+    .insert({
+      pesan: potong(pesanAsli, 2000),
+      kode_pesanan: kode || null,
+      balasan,
+      niat,
+      perlu_admin: perluAdmin,
+      alasan: potong(hasil.alasan_perlu_admin, 500) || null,
+      peringatan,
+    })
+    .select('*')
+    .single();
+  if (error) throw new Error(`Gagal menyimpan balasan: ${error.message}`);
+  await db.from('log_kantor_ai').insert({
+    karyawan: 'Nadia',
+    pesan: `Menyiapkan balasan chat (${niat.replace('_', ' ')})${perluAdmin ? ' — perlu dicek admin' : ''} · model: ${modelTerakhir}`,
+  });
+  return baris;
+}
+
+// ---------------------------------------------------------
+// 7) DIMAS — Analis: laporan penjualan
+// Semua ANGKA dihitung di sini dari database; AI hanya menafsirkan.
+// ---------------------------------------------------------
+interface BarisPesanan {
+  status: string;
+  total: number;
+  diskon: number | null;
+  komisi_referal: number | null;
+  kode_referal: string | null;
+  kurs_aed_idr: number;
+  dibuat_pada: string;
+  item_pesanan: { produk_id: number | null; nama_produk: string; qty: number; harga_jual: number; harga_aed: number }[];
+}
+
+const tglWibDari = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+const geserTgl = (tgl: string, hari: number) => new Date(Date.parse(`${tgl}T00:00:00Z`) + hari * 864e5).toISOString().slice(0, 10);
+
+function hitungStatistik(rows: BarisPesanan[], produk: FaktaProduk[], dari: string, sampai: string) {
+  const lunas = rows.filter((r) => STATUS_LUNAS.includes(r.status));
+  const tidakBatal = rows.filter((r) => r.status !== 'dibatalkan');
+  const menunggu = rows.filter((r) => r.status === 'menunggu_pembayaran');
+  const jumlah = (a: BarisPesanan[], f: (r: BarisPesanan) => number) => a.reduce((s, r) => s + f(r), 0);
+  const omzet = jumlah(lunas, (r) => Number(r.total));
+  const katMap = new Map(produk.map((p) => [p.id, p.kategori]));
+
+  const perProduk = new Map<string, { nama: string; qty: number; omzet: number }>();
+  const perKategori = new Map<string, { kategori: string; qty: number; omzet: number }>();
+  let labaKotor = 0;
+  for (const r of lunas) {
+    for (const i of r.item_pesanan ?? []) {
+      const nilai = Number(i.harga_jual) * Number(i.qty);
+      const p = perProduk.get(i.nama_produk) ?? { nama: i.nama_produk, qty: 0, omzet: 0 };
+      p.qty += Number(i.qty);
+      p.omzet += nilai;
+      perProduk.set(i.nama_produk, p);
+      const kat = (i.produk_id && katMap.get(Number(i.produk_id))) || 'Lainnya';
+      const k = perKategori.get(kat) ?? { kategori: kat, qty: 0, omzet: 0 };
+      k.qty += Number(i.qty);
+      k.omzet += nilai;
+      perKategori.set(kat, k);
+      labaKotor += (Number(i.harga_jual) - Number(i.harga_aed) * Number(r.kurs_aed_idr)) * Number(i.qty);
+    }
+    labaKotor -= Number(r.diskon ?? 0) + Number(r.komisi_referal ?? 0);
+  }
+
+  const terjualId = new Set(tidakBatal.flatMap((r) => (r.item_pesanan ?? []).map((i) => Number(i.produk_id))));
+  const perHari = new Map<string, { tanggal: string; pesanan: number; omzet: number }>();
+  for (let t = dari; t <= sampai; t = geserTgl(t, 1)) perHari.set(t, { tanggal: t, pesanan: 0, omzet: 0 });
+  for (const r of lunas) {
+    const h = perHari.get(tglWibDari(r.dibuat_pada));
+    if (h) {
+      h.pesanan++;
+      h.omzet += Number(r.total);
+    }
+  }
+  const perReferal = new Map<string, { kode: string; pesanan: number; omzet: number }>();
+  for (const r of lunas) {
+    const kode = r.kode_referal ?? 'Tanpa kode';
+    const x = perReferal.get(kode) ?? { kode, pesanan: 0, omzet: 0 };
+    x.pesanan++;
+    x.omzet += Number(r.total);
+    perReferal.set(kode, x);
+  }
+
+  return {
+    pesanan_masuk: rows.length,
+    pesanan_lunas: lunas.length,
+    dibatalkan: rows.length - tidakBatal.length,
+    menunggu_bayar: { jumlah: menunggu.length, nilai: jumlah(menunggu, (r) => Number(r.total)) },
+    omzet,
+    rata_rata: lunas.length ? Math.round(omzet / lunas.length) : 0,
+    laba_kotor: Math.round(labaKotor),
+    total_diskon: jumlah(lunas, (r) => Number(r.diskon ?? 0)),
+    total_komisi: jumlah(lunas, (r) => Number(r.komisi_referal ?? 0)),
+    tingkat_bayar: tidakBatal.length ? Math.round((lunas.length / tidakBatal.length) * 100) : 0,
+    produk_terlaris: [...perProduk.values()].sort((a, b) => b.qty - a.qty || b.omzet - a.omzet).slice(0, 8),
+    kategori: [...perKategori.values()].sort((a, b) => b.omzet - a.omzet),
+    per_hari: [...perHari.values()],
+    referal: [...perReferal.values()].sort((a, b) => b.omzet - a.omzet),
+    produk_belum_laku: produk.filter((p) => !terjualId.has(p.id)).map((p) => p.nama).slice(0, 12),
+    stok_menipis: produk.filter((p) => p.stok <= 5).map((p) => ({ nama: p.nama, stok: p.stok })),
+  };
+}
+
+async function ambilPesanan(db: Db, dari: string, sampai: string): Promise<BarisPesanan[]> {
+  const { data, error } = await db
+    .from('pesanan')
+    .select('status,total,diskon,komisi_referal,kode_referal,kurs_aed_idr,dibuat_pada,item_pesanan(produk_id,nama_produk,qty,harga_jual,harga_aed)')
+    .gte('dibuat_pada', `${dari}T00:00:00+07:00`)
+    .lt('dibuat_pada', `${geserTgl(sampai, 1)}T00:00:00+07:00`)
+    .limit(5000);
+  if (error) throw new Error(`Gagal membaca pesanan: ${error.message}`);
+  return (data ?? []) as unknown as BarisPesanan[];
+}
+
+async function buatLaporan(db: Db, dari: string, sampai: string) {
+  if (dari > sampai) throw new Error('Tanggal awal harus sebelum tanggal akhir');
+  const hari = Math.round((Date.parse(sampai) - Date.parse(dari)) / 864e5) + 1;
+  if (hari > 366) throw new Error('Periode laporan maksimal 1 tahun');
+  const dariLalu = geserTgl(dari, -hari);
+  const sampaiLalu = geserTgl(dari, -1);
+
+  const { produk, tutup } = await muatToko(db);
+  const [rows, rowsLalu, { data: konten }] = await Promise.all([
+    ambilPesanan(db, dari, sampai),
+    ambilPesanan(db, dariLalu, sampaiLalu),
+    db.from('tugas_konten').select('status').gte('tanggal_tayang', dari).lte('tanggal_tayang', sampai),
+  ]);
+  const stat = hitungStatistik(rows, produk, dari, sampai);
+  const lalu = hitungStatistik(rowsLalu, produk, dariLalu, sampaiLalu);
+  const k = daftar<{ status: string }>(konten);
+  const data = {
+    periode: { dari, sampai, hari },
+    ...stat,
+    pembanding: { dari: dariLalu, sampai: sampaiLalu, pesanan_lunas: lalu.pesanan_lunas, omzet: lalu.omzet },
+    konten: {
+      direncanakan: k.length,
+      disetujui: k.filter((x) => x.status === 'disetujui').length,
+      diposting: k.filter((x) => x.status === 'diposting').length,
+    },
+  };
+
+  const schema = obj({
+    ringkasan: str('Ringkasan kondisi penjualan untuk pemilik, 2-3 kalimat'),
+    temuan: arr({ type: 'string' }, '3-5 temuan penting dari data'),
+    rekomendasi: arr(
+      obj({
+        judul: str('Tindakan yang disarankan, singkat'),
+        alasan: str('Alasan berdasarkan data, 1-2 kalimat'),
+        prioritas: { type: 'string', enum: ['tinggi', 'sedang', 'rendah'] },
+      }),
+      '3-5 rekomendasi',
+    ),
+    arahan_bima: str('Arahan konten IG Story minggu depan untuk Bima (manajer konten), 1-3 kalimat, maks 450 karakter'),
+  });
+
+  const isi = `Hari ini ${hariIniWib()}. Analisis data penjualan periode ${dari} s/d ${sampai} (${hari} hari).
+Pembanding: periode sebelumnya ${dariLalu} s/d ${sampaiLalu}.
+Angka uang dalam Rupiah. "laba_kotor" = selisih harga jual dengan modal barang (kurs) dikurangi diskon & komisi referal, BELUM termasuk biaya lain.
+"menunggu_bayar" = pesanan yang belum dibayar (bisa di-follow up).
+
+DATA (resmi, dihitung dari database):
+${JSON.stringify(data)}`;
+
+  const hasil = await tanyaAi<{
+    ringkasan: string;
+    temuan: string[];
+    rekomendasi: { judul: string; alasan: string; prioritas: string }[];
+    arahan_bima: string;
+  }>(
+    `${konteksToko(tutup)}
+
+Peranmu: DIMAS, Analis Bisnis. Kamu membaca data penjualan dan memberi saran yang praktis untuk usaha jastip kecil.
+- Pakai HANYA angka yang ada di DATA; jangan menghitung proyeksi atau mengarang angka baru. Boleh menyebut persentase perubahan jika jelas dari data.
+- Jika datanya sedikit atau nol, katakan terus terang dan fokus pada saran untuk mendatangkan pesanan pertama.
+- Saran harus bisa dikerjakan pemilik minggu ini (konten IG, follow up pembayaran, produk yang ditonjolkan, restock, dll).
+- Jangan menyarankan diskon palsu, testimoni palsu, atau klaim yang melanggar aturan di atas.`,
+    isi,
+    schema,
+    'medium',
+  );
+
+  const analisis = {
+    ringkasan: potong(hasil.ringkasan, 800),
+    temuan: daftar(hasil.temuan).map((t) => potong(t, 400)).filter(Boolean).slice(0, 6),
+    rekomendasi: daftar<Record<string, unknown>>(hasil.rekomendasi)
+      .map((r) => ({
+        judul: potong(r.judul, 160),
+        alasan: potong(r.alasan, 400),
+        prioritas: ['tinggi', 'sedang', 'rendah'].includes(String(r.prioritas)) ? String(r.prioritas) : 'sedang',
+      }))
+      .filter((r) => r.judul)
+      .slice(0, 6),
+    arahan_bima: potong(hasil.arahan_bima, 500),
+  };
+  if (!analisis.ringkasan) throw new Error('Dimas belum berhasil menyusun laporan, coba lagi');
+
+  const { data: baris, error } = await db
+    .from('laporan_analis')
+    .insert({ dari, sampai, data, analisis })
+    .select('*')
+    .single();
+  if (error) throw new Error(`Gagal menyimpan laporan: ${error.message}`);
+  await db.from('log_kantor_ai').insert({
+    karyawan: 'Dimas',
+    pesan: `Menyusun laporan ${dari} s/d ${sampai}: ${stat.pesanan_lunas} pesanan lunas, omzet ${formatRp(stat.omzet)} · model: ${modelTerakhir}`,
+  });
+  return baris;
+}
+
 // ---------------------------------------------------------
 // Menjalankan satu langkah berikutnya sesuai status tugas
 // ---------------------------------------------------------
@@ -806,6 +1150,18 @@ Deno.serve(async (req) => {
         await db.from('tugas_konten').update({ error: (e as Error).message }).eq('id', body.tugas_id);
         throw e;
       }
+    }
+    if (body.aksi === 'balas_chat') {
+      const pesan = potong(body.pesan, 2000);
+      if (pesan.length < 2) return json(400, { error: 'Tempel pesan pembeli terlebih dahulu' });
+      const kode = potong(body.kode_pesanan, 20).toUpperCase();
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.pages.dev';
+      return json(200, { ok: true, balasan: await balasChat(db, pesan, /^STJ-\d{6}-[A-Z0-9]{4}$/.test(kode) ? kode : '', situs) });
+    }
+    if (body.aksi === 'laporan') {
+      const tgl = /^\d{4}-\d{2}-\d{2}$/;
+      if (!tgl.test(String(body.dari)) || !tgl.test(String(body.sampai))) return json(400, { error: 'Tanggal tidak valid' });
+      return json(200, { ok: true, laporan: await buatLaporan(db, String(body.dari), String(body.sampai)) });
     }
     return json(400, { error: 'Aksi tidak dikenal' });
   } catch (e) {

@@ -116,7 +116,7 @@ src/pages/admin/      halaman admin
 
 **Peran:** Admin = akses penuh. Kasir = hanya menu Pesanan: lihat detail, ubah status, konfirmasi pembayaran, cetak/kirim invoice.
 
-## 🤖 Kantor AI (Tahap 1) — tim pemasaran IG Story
+## 🤖 Kantor AI (Tahap 1 & 2) — konten IG, CS chat, laporan
 
 Menu **Admin → Kantor AI** (khusus admin). Karyawan AI:
 
@@ -126,6 +126,8 @@ Menu **Admin → Kantor AI** (khusus admin). Karyawan AI:
 | Sekar | Penulis Naskah | Naskah story, caption, hashtag |
 | Arka | Desainer | Tata letak story 1080×1920 (dirender website, bisa diunduh PNG) |
 | Laras | Admin Sosmed | Jadwal tayang, stiker link, checklist posting, template balasan DM |
+| Nadia | Customer Service | Draf balasan chat pembeli (WA/DM) dari data katalog & pesanan — Anda yang mengirim |
+| Dimas | Analis | Laporan penjualan + saran tindakan; angka dihitung dari database, AI hanya menafsirkan |
 
 Nama bisa diganti di `src/config/kantorAi.ts` **dan** `supabase/functions/kantor-ai/index.ts`.
 
@@ -141,3 +143,8 @@ Jika muncul error soal *data policy / privacy*: buka **openrouter.ai/settings/pr
 **Alur:** Rapat dengan Bima → rencana N hari → *Kerjakan semua* (Sekar → Arka → Laras → Bima) → Anda **Setujui** atau **Minta Revisi** → unduh PNG + salin caption → unggah ke IG (pasang stiker link) → **Tandai Sudah Diposting**. AI tidak pernah mengunggah sendiri.
 
 AI lewat **OpenRouter model gratis**: Rp0. **Rotasi model otomatis**: daftar model gratis diambil dari OpenRouter tiap jam; model yang kena limit/error/jawabannya rusak diistirahatkan sementara (tabel `status_model_ai`) dan pekerjaan pindah ke model berikutnya. Statusnya terlihat di panel **Status Model AI**. Kuota harian gratis berlaku per akun (semua model gratis) dan direset 07:00 WIB. 1 konten = 4 panggilan AI; rencana = 1 panggilan.
+
+**Tahap 2 (tab di halaman Kantor AI):**
+- **CS Chat (Nadia):** tempel pesan pembeli (+ kode pesanan jika ada) → draf balasan → edit → salin → kirim manual. Nomor HP & email disamarkan sebelum dikirim ke AI; Nadia hanya melihat status, item & total pesanan (tanpa nama/alamat). Harga di balasan dicek otomatis; refund/komplain/nego selalu ditandai *perlu dicek admin*.
+- **Laporan (Dimas):** pilih periode → omzet, pesanan lunas, perkiraan laba kotor jasa, pesanan belum dibayar, produk terlaris, referal, stok menipis, dibandingkan periode sebelumnya → saran tindakan → tombol **Kirim ke Bima** mengisi arahan rapat konten.
+- Setelah update: jalankan ulang `supabase/kantor-ai.sql` (aman diulang) dan deploy ulang fungsi `kantor-ai`.

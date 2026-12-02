@@ -180,3 +180,52 @@ export interface LogKantorAi {
   pesan: string;
   dibuat_pada: string;
 }
+
+// ---- Kantor AI tahap 2 ----
+export interface BalasanCs {
+  id: number;
+  pesan: string;
+  kode_pesanan: string | null;
+  balasan: string;
+  niat: string;
+  perlu_admin: boolean;
+  alasan: string | null;
+  peringatan: string[];
+  dibuat_pada: string;
+}
+
+export interface DataLaporan {
+  periode: { dari: string; sampai: string; hari: number };
+  pesanan_masuk: number;
+  pesanan_lunas: number;
+  dibatalkan: number;
+  menunggu_bayar: { jumlah: number; nilai: number };
+  omzet: number;
+  rata_rata: number;
+  laba_kotor: number;
+  total_diskon: number;
+  total_komisi: number;
+  tingkat_bayar: number;
+  produk_terlaris: { nama: string; qty: number; omzet: number }[];
+  kategori: { kategori: string; qty: number; omzet: number }[];
+  per_hari: { tanggal: string; pesanan: number; omzet: number }[];
+  referal: { kode: string; pesanan: number; omzet: number }[];
+  produk_belum_laku: string[];
+  stok_menipis: { nama: string; stok: number }[];
+  pembanding: { dari: string; sampai: string; pesanan_lunas: number; omzet: number };
+  konten: { direncanakan: number; disetujui: number; diposting: number };
+}
+
+export interface LaporanAnalis {
+  id: number;
+  dari: string;
+  sampai: string;
+  data: DataLaporan;
+  analisis: {
+    ringkasan: string;
+    temuan: string[];
+    rekomendasi: { judul: string; alasan: string; prioritas: 'tinggi' | 'sedang' | 'rendah' }[];
+    arahan_bima: string;
+  };
+  dibuat_pada: string;
+}

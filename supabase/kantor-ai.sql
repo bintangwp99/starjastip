@@ -1,6 +1,6 @@
 -- =========================================================
--- KANTOR AI — Tahap 1 (Manajer, Penulis, Desainer, Admin Sosmed)
--- Jalankan SEKALI di SQL Editor Supabase (setelah staf-kasir.sql).
+-- KANTOR AI — Tahap 1 (Manajer, Penulis, Desainer, Admin Sosmed) + Tahap 2 (CS, Analis)
+-- Jalankan di SQL Editor Supabase (setelah staf-kasir.sql). Aman dijalankan ulang.
 -- Hanya ADMIN (sudah Google Authenticator) yang bisa melihat & mengubah.
 -- Karyawan AI bekerja lewat Edge Function "kantor-ai" (kunci server).
 -- =========================================================
@@ -80,3 +80,48 @@ alter table public.status_model_ai enable row level security;
 drop policy if exists "admin lihat status model" on public.status_model_ai;
 create policy "admin lihat status model" on public.status_model_ai
   for select to authenticated using (public.admin_terverifikasi());
+
+-- =========================================================
+-- TAHAP 2 — Nadia (CS Chat) & Dimas (Analis)
+-- =========================================================
+
+-- Draf balasan chat pembeli yang disiapkan Nadia (dikirim manual oleh admin).
+create table if not exists public.balasan_cs (
+  id            bigint generated always as identity primary key,
+  pesan         text not null,
+  kode_pesanan  text,
+  balasan       text not null,
+  niat          text not null default 'lainnya',
+  perlu_admin   boolean not null default false,
+  alasan        text,
+  peringatan    text[] not null default '{}',
+  dibuat_pada   timestamptz not null default now()
+);
+create index if not exists balasan_cs_waktu_idx on public.balasan_cs (dibuat_pada desc);
+
+-- Laporan penjualan Dimas: data = angka resmi dari database, analisis = tafsiran AI.
+create table if not exists public.laporan_analis (
+  id           bigint generated always as identity primary key,
+  dari         date not null,
+  sampai       date not null,
+  data         jsonb not null,
+  analisis     jsonb not null,
+  dibuat_pada  timestamptz not null default now()
+);
+create index if not exists laporan_analis_waktu_idx on public.laporan_analis (dibuat_pada desc);
+
+alter table public.balasan_cs     enable row level security;
+alter table public.laporan_analis enable row level security;
+
+drop policy if exists "admin lihat balasan cs" on public.balasan_cs;
+drop policy if exists "admin hapus balasan cs" on public.balasan_cs;
+drop policy if exists "admin lihat laporan analis" on public.laporan_analis;
+drop policy if exists "admin hapus laporan analis" on public.laporan_analis;
+create policy "admin lihat balasan cs" on public.balasan_cs
+  for select to authenticated using (public.admin_terverifikasi());
+create policy "admin hapus balasan cs" on public.balasan_cs
+  for delete to authenticated using (public.admin_terverifikasi());
+create policy "admin lihat laporan analis" on public.laporan_analis
+  for select to authenticated using (public.admin_terverifikasi());
+create policy "admin hapus laporan analis" on public.laporan_analis
+  for delete to authenticated using (public.admin_terverifikasi());
