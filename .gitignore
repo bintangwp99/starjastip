@@ -5,3 +5,7 @@ dist
 *.log
 .DS_Store
 *.tsbuildinfo
+
+# Sesi login bot WhatsApp (akses penuh ke WA Anda — jangan pernah di-commit)
+.wwebjs_auth/
+.wwebjs_cache/

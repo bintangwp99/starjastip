@@ -181,3 +181,24 @@ Pakai **WhatsApp Business Platform (Cloud API) resmi Meta**. Jangan pakai bot Wh
 
 Tanda tangan `X-Hub-Signature-256` diverifikasi dengan `WA_APP_SECRET`, jadi orang lain tidak bisa memalsukan pesan masuk.
 
+## 🤖 Alternatif: Bot WhatsApp (whatsapp-web.js) — jalur TIDAK resmi
+
+Dipakai jika verifikasi Meta belum bisa. Kotak Masuk WA di Kantor AI tetap sama; bedanya pesan dikirim/diterima oleh program di komputer Anda yang masuk sebagai **perangkat tertaut** (seperti WhatsApp Web). Aplikasi WA Business di HP tetap bisa dipakai.
+
+> ⚠️ **Risiko:** whatsapp-web.js bukan API resmi dan melanggar ketentuan WhatsApp. Nomor bisa **diblokir permanen**. Sebaiknya pakai nomor cadangan. Bot ini dibatasi agar menyerupai admin manusia: tidak pernah memulai chat / broadcast, hanya membalas pembeli yang chat dalam 24 jam terakhir, setiap balasan lewat klik "Kirim" Anda, ada status "mengetik", jeda acak, dan batas pesan per jam. Jangan memakai bot untuk kirim massal.
+
+### Setup
+1. SQL Editor → jalankan `supabase/wa-inbox.sql`, lalu `supabase/wa-bot.sql`.
+2. Deploy ulang Edge Function `kantor-ai`. Tanpa Secret `WA_TOKEN`, tombol **Kirim** otomatis memakai antrean bot (bisa dipaksa dengan Secret `WA_JALUR=webjs`).
+3. Di komputer (butuh Node.js ≥ 18 dan Google Chrome atau Microsoft Edge):
+   ```bash
+   cd wa-bot
+   npm install
+   copy .env.example .env      # Windows (Mac/Linux: cp .env.example .env)
+   ```
+   Isi `wa-bot/.env`: `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API → *service_role / secret key*). Kunci ini **hanya** untuk bot di komputer Anda — jangan taruh di website, jangan dibagikan.
+4. `npm start` → QR muncul di terminal **dan** di Kantor AI → Kotak Masuk WA. Di HP: WhatsApp Business → Setelan → **Perangkat tertaut** → **Tautkan perangkat** → scan.
+5. Biarkan jendela terminal terbuka. Selama bot mati, chat pembeli tetap masuk ke HP, tetapi tidak tercatat di Kotak Masuk; balasan dari Kantor AI menunggu di antrean sampai bot menyala.
+
+Sesi login tersimpan di `wa-bot/.wwebjs_auth/` (akses penuh ke WhatsApp Anda — sudah di `.gitignore`, jangan dibagikan). Untuk memutus bot: HP → Perangkat tertaut → keluarkan perangkat, lalu hapus folder itu.
+

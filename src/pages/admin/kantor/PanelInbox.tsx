@@ -22,9 +22,66 @@ const sisaJendela = (pc: PercakapanWa) => (pc.terakhir_masuk_pada ? new Date(pc.
 function Centang({ p }: { p: PesanWa }) {
   if (p.arah !== 'keluar') return null;
   if (p.status === 'gagal') return <span title={p.error ?? ''}>⚠️</span>;
+  if (p.status === 'antri' || p.status === 'mengirim') return <span title="Menunggu dikirim bot">⏳</span>;
   if (p.status === 'dibaca') return <span className="text-sky-300">✓✓</span>;
   if (p.status === 'diterima') return <span>✓✓</span>;
   return <span>✓</span>;
+}
+
+interface StatusBot {
+  status: string;
+  qr: string | null;
+  nomor: string | null;
+  catatan: string | null;
+  diperbarui_pada: string;
+}
+
+/** Status bot whatsapp-web.js (jika dipakai): terhubung / perlu scan QR / mati. */
+function StatusBotWa() {
+  const [st, setSt] = useState<StatusBot | null>(null);
+  useEffect(() => {
+    let aktif = true;
+    const muat = async () => {
+      const { data } = await supabase.from('status_wa_bot').select('*').eq('id', 1).maybeSingle();
+      if (aktif) setSt((data as StatusBot) ?? null);
+    };
+    muat();
+    const t = setInterval(muat, 10_000);
+    return () => {
+      aktif = false;
+      clearInterval(t);
+    };
+  }, []);
+  if (!st) return null; // tabel/bot belum dipakai (jalur resmi)
+  const hidup = Date.now() - new Date(st.diperbarui_pada).getTime() < 90_000;
+  const status = !hidup ? 'mati' : st.status;
+  const gaya: Record<string, string> = {
+    terhubung: 'bg-green-50 text-green-800',
+    qr: 'bg-amber-50 text-amber-900',
+    terputus: 'bg-red-50 text-red-800',
+    mati: 'bg-gray-100 text-gray-700',
+  };
+  return (
+    <div className={`kartu mb-3 flex flex-wrap items-center gap-4 p-4 text-sm ${gaya[status] ?? gaya.mati}`}>
+      <div className="min-w-[220px] flex-1">
+        <p className="font-bold">
+          {status === 'terhubung' && `🟢 Bot WhatsApp terhubung${st.nomor ? ` (${st.nomor})` : ''}`}
+          {status === 'qr' && '📱 Bot menunggu scan QR'}
+          {status === 'terputus' && '🔴 Bot terputus dari WhatsApp'}
+          {status === 'mati' && '⚪ Bot WhatsApp tidak menyala'}
+        </p>
+        <p className="text-xs opacity-80">
+          {status === 'qr' && 'Buka WhatsApp Business di HP → Setelan → Perangkat tertaut → Tautkan perangkat, lalu scan QR di samping.'}
+          {status === 'mati' &&
+            'Nyalakan bot di komputer: buka folder wa-bot lalu jalankan "npm start". Balasan yang dikirim akan menunggu di antrean.'}
+          {status === 'terputus' && (st.catatan || 'Jalankan ulang bot; jika diminta, scan QR lagi.')}
+          {status === 'terhubung' &&
+            'Jalur tidak resmi (whatsapp-web.js): bot hanya membalas pembeli yang chat duluan, dengan jeda seperti manusia.'}
+        </p>
+      </div>
+      {status === 'qr' && st.qr && <img src={st.qr} alt="QR WhatsApp" className="h-40 w-40 rounded-lg bg-white p-1" />}
+    </div>
+  );
 }
 
 /** NADIA di Kotak Masuk WhatsApp: chat masuk realtime, draf otomatis, kirim lewat API resmi. */
@@ -168,147 +225,151 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
   const sisa = pc ? sisaJendela(pc) : -1;
 
   return (
-    <div className="kartu grid overflow-hidden md:grid-cols-[300px_1fr]" style={{ minHeight: 520 }}>
-      {/* Daftar percakapan */}
-      <aside className={`border-r ${pilih ? 'hidden md:block' : ''}`}>
-        <div className="border-b p-3">
-          <input className="input" placeholder="Cari nama / nomor / pesan" value={cari} onChange={(e) => setCari(e.target.value)} />
-        </div>
-        {tersaring.length === 0 ? (
-          <p className="p-4 text-sm text-gray-500">Belum ada chat WhatsApp. Chat pembeli akan muncul di sini secara langsung.</p>
+    <>
+      <StatusBotWa />
+      <div className="kartu grid overflow-hidden md:grid-cols-[300px_1fr]" style={{ minHeight: 520 }}>
+        {/* Daftar percakapan */}
+        <aside className={`border-r ${pilih ? 'hidden md:block' : ''}`}>
+          <div className="border-b p-3">
+            <input className="input" placeholder="Cari nama / nomor / pesan" value={cari} onChange={(e) => setCari(e.target.value)} />
+          </div>
+          {tersaring.length === 0 ? (
+            <p className="p-4 text-sm text-gray-500">Belum ada chat WhatsApp. Chat pembeli akan muncul di sini secara langsung.</p>
+          ) : (
+            <ul className="max-h-[560px] divide-y overflow-y-auto">
+              {tersaring.map((x) => {
+                const aktif = sisaJendela(x) > 0;
+                return (
+                  <li key={x.id}>
+                    <button
+                      onClick={() => setPilih(x.id)}
+                      className={`flex w-full gap-3 px-3 py-2.5 text-left hover:bg-navy-soft ${pilih === x.id ? 'bg-navy-soft' : ''}`}
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-lg">💬</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <b className="truncate text-sm">{x.nama || tampilNomor(x.no_wa)}</b>
+                          <span className="shrink-0 text-[11px] text-gray-400">{jam(x.terakhir_pada)}</span>
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-xs text-gray-500">{x.pesan_terakhir}</span>
+                          {x.belum_dibaca > 0 && (
+                            <span className="ml-auto rounded-full bg-green-600 px-1.5 text-[10px] font-bold text-white">
+                              {x.belum_dibaca}
+                            </span>
+                          )}
+                          {x.draf && !x.belum_dibaca && <span className="ml-auto text-[10px] font-semibold text-emas-dark">draf</span>}
+                        </span>
+                        {!aktif && x.terakhir_masuk_pada && <span className="text-[10px] text-gray-400">lewat 24 jam</span>}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </aside>
+
+        {/* Isi percakapan */}
+        {!pc ? (
+          <div className="hidden items-center justify-center p-6 text-sm text-gray-500 md:flex">Pilih percakapan di kiri.</div>
         ) : (
-          <ul className="max-h-[560px] divide-y overflow-y-auto">
-            {tersaring.map((x) => {
-              const aktif = sisaJendela(x) > 0;
-              return (
-                <li key={x.id}>
-                  <button
-                    onClick={() => setPilih(x.id)}
-                    className={`flex w-full gap-3 px-3 py-2.5 text-left hover:bg-navy-soft ${pilih === x.id ? 'bg-navy-soft' : ''}`}
+          <section className="flex min-h-0 flex-col">
+            <header className="flex flex-wrap items-center gap-2 border-b p-3">
+              <button className="btn-halus md:hidden" onClick={() => setPilih(null)}>
+                ←
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{pc.nama || tampilNomor(pc.no_wa)}</p>
+                <p className="text-xs text-gray-500">{tampilNomor(pc.no_wa)}</p>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${sisa > 0 ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}
+              >
+                {sisa > 0 ? `Bisa dibalas s/d ${jam(new Date(Date.now() + sisa).toISOString())}` : 'Lewat 24 jam — balas dari HP'}
+              </span>
+              <a className="btn-halus text-xs" href={linkWa(pc.no_wa)} target="_blank" rel="noopener noreferrer">
+                Buka di WA
+              </a>
+            </header>
+
+            <div className="max-h-[420px] min-h-[260px] flex-1 space-y-2 overflow-y-auto bg-[#efe7dd] p-4">
+              {pesan.map((p) => (
+                <div key={p.id} className={`flex ${p.arah === 'keluar' ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-sm ${
+                      p.arah === 'keluar' ? 'rounded-br-sm bg-navy text-white' : 'rounded-bl-sm bg-white text-gray-800'
+                    }`}
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-lg">💬</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <b className="truncate text-sm">{x.nama || tampilNomor(x.no_wa)}</b>
-                        <span className="shrink-0 text-[11px] text-gray-400">{jam(x.terakhir_pada)}</span>
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className="truncate text-xs text-gray-500">{x.pesan_terakhir}</span>
-                        {x.belum_dibaca > 0 && (
-                          <span className="ml-auto rounded-full bg-green-600 px-1.5 text-[10px] font-bold text-white">
-                            {x.belum_dibaca}
-                          </span>
-                        )}
-                        {x.draf && !x.belum_dibaca && <span className="ml-auto text-[10px] font-semibold text-emas-dark">draf</span>}
-                      </span>
-                      {!aktif && x.terakhir_masuk_pada && <span className="text-[10px] text-gray-400">lewat 24 jam</span>}
+                    {p.isi}
+                    <span
+                      className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${p.arah === 'keluar' ? 'text-white/70' : 'text-gray-400'}`}
+                    >
+                      {p.sumber === 'aplikasi' && <span>dari HP ·</span>}
+                      {p.sumber === 'template' && <span>otomatis ·</span>}
+                      {formatTanggal(p.dibuat_pada)} <Centang p={p} />
                     </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                    {p.status === 'gagal' && p.error && <span className="block text-[11px] text-red-200">{p.error}</span>}
+                  </div>
+                </div>
+              ))}
+              <div ref={bawah} />
+            </div>
+
+            {/* Draf Nadia & kirim */}
+            <div className="space-y-2 border-t p-3">
+              {menyusun ? (
+                <p className="text-sm text-gray-500">💬 Nadia sedang menyiapkan draf balasan...</p>
+              ) : (
+                pc.draf && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-navy">Draf Nadia</span>
+                    {pc.draf_niat && (
+                      <span className="rounded-full bg-navy-light px-2 py-0.5">{LABEL_NIAT[pc.draf_niat] ?? pc.draf_niat}</span>
+                    )}
+                    {pc.draf_perlu_admin && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">⚠️ Perlu dicek</span>
+                    )}
+                  </div>
+                )
+              )}
+              {(pc.draf_catatan || pc.draf_peringatan.length > 0) && pc.draf && (
+                <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+                  {pc.draf_catatan && <p>{pc.draf_catatan}</p>}
+                  {pc.draf_peringatan.map((x) => (
+                    <p key={x}>• {x}</p>
+                  ))}
+                </div>
+              )}
+              <textarea
+                className="input"
+                rows={4}
+                maxLength={4000}
+                placeholder={
+                  sisa > 0
+                    ? 'Tulis balasan, atau pakai draf dari Nadia...'
+                    : 'Lewat 24 jam: aturan WhatsApp hanya mengizinkan pesan template.'
+                }
+                value={teks}
+                disabled={sisa <= 0}
+                onChange={(e) => setTeks(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-2">
+                <button className="btn-utama" onClick={kirim} disabled={mengirim || !teks.trim() || sisa <= 0}>
+                  {mengirim ? 'Mengirim...' : '📤 Kirim via WhatsApp'}
+                </button>
+                <button className="btn-halus" onClick={() => mintaDraf(pc.id)} disabled={menyusun || sisa <= 0}>
+                  {menyusun ? 'Nadia mengetik...' : '💬 Minta Nadia buat draf'}
+                </button>
+              </div>
+              <p className="text-[11px] text-gray-400">
+                Pesan dikirim atas nama toko lewat jalur yang aktif (API resmi atau bot). AI tidak pernah mengirim sendiri — selalu lewat
+                tombol Anda.
+              </p>
+            </div>
+          </section>
         )}
-      </aside>
-
-      {/* Isi percakapan */}
-      {!pc ? (
-        <div className="hidden items-center justify-center p-6 text-sm text-gray-500 md:flex">Pilih percakapan di kiri.</div>
-      ) : (
-        <section className="flex min-h-0 flex-col">
-          <header className="flex flex-wrap items-center gap-2 border-b p-3">
-            <button className="btn-halus md:hidden" onClick={() => setPilih(null)}>
-              ←
-            </button>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-bold">{pc.nama || tampilNomor(pc.no_wa)}</p>
-              <p className="text-xs text-gray-500">{tampilNomor(pc.no_wa)}</p>
-            </div>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${sisa > 0 ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}
-            >
-              {sisa > 0 ? `Bisa dibalas s/d ${jam(new Date(Date.now() + sisa).toISOString())}` : 'Lewat 24 jam — balas dari HP'}
-            </span>
-            <a className="btn-halus text-xs" href={linkWa(pc.no_wa)} target="_blank" rel="noopener noreferrer">
-              Buka di WA
-            </a>
-          </header>
-
-          <div className="max-h-[420px] min-h-[260px] flex-1 space-y-2 overflow-y-auto bg-[#efe7dd] p-4">
-            {pesan.map((p) => (
-              <div key={p.id} className={`flex ${p.arah === 'keluar' ? 'justify-end' : 'justify-start'}`}>
-                <div
-                  className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm shadow-sm ${
-                    p.arah === 'keluar' ? 'rounded-br-sm bg-navy text-white' : 'rounded-bl-sm bg-white text-gray-800'
-                  }`}
-                >
-                  {p.isi}
-                  <span
-                    className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${p.arah === 'keluar' ? 'text-white/70' : 'text-gray-400'}`}
-                  >
-                    {p.sumber === 'aplikasi' && <span>dari HP ·</span>}
-                    {p.sumber === 'template' && <span>otomatis ·</span>}
-                    {formatTanggal(p.dibuat_pada)} <Centang p={p} />
-                  </span>
-                  {p.status === 'gagal' && p.error && <span className="block text-[11px] text-red-200">{p.error}</span>}
-                </div>
-              </div>
-            ))}
-            <div ref={bawah} />
-          </div>
-
-          {/* Draf Nadia & kirim */}
-          <div className="space-y-2 border-t p-3">
-            {menyusun ? (
-              <p className="text-sm text-gray-500">💬 Nadia sedang menyiapkan draf balasan...</p>
-            ) : (
-              pc.draf && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-semibold text-navy">Draf Nadia</span>
-                  {pc.draf_niat && (
-                    <span className="rounded-full bg-navy-light px-2 py-0.5">{LABEL_NIAT[pc.draf_niat] ?? pc.draf_niat}</span>
-                  )}
-                  {pc.draf_perlu_admin && (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">⚠️ Perlu dicek</span>
-                  )}
-                </div>
-              )
-            )}
-            {(pc.draf_catatan || pc.draf_peringatan.length > 0) && pc.draf && (
-              <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
-                {pc.draf_catatan && <p>{pc.draf_catatan}</p>}
-                {pc.draf_peringatan.map((x) => (
-                  <p key={x}>• {x}</p>
-                ))}
-              </div>
-            )}
-            <textarea
-              className="input"
-              rows={4}
-              maxLength={4000}
-              placeholder={
-                sisa > 0
-                  ? 'Tulis balasan, atau pakai draf dari Nadia...'
-                  : 'Lewat 24 jam: aturan WhatsApp hanya mengizinkan pesan template.'
-              }
-              value={teks}
-              disabled={sisa <= 0}
-              onChange={(e) => setTeks(e.target.value)}
-            />
-            <div className="flex flex-wrap gap-2">
-              <button className="btn-utama" onClick={kirim} disabled={mengirim || !teks.trim() || sisa <= 0}>
-                {mengirim ? 'Mengirim...' : '📤 Kirim via WhatsApp'}
-              </button>
-              <button className="btn-halus" onClick={() => mintaDraf(pc.id)} disabled={menyusun || sisa <= 0}>
-                {menyusun ? 'Nadia mengetik...' : '💬 Minta Nadia buat draf'}
-              </button>
-            </div>
-            <p className="text-[11px] text-gray-400">
-              Pesan dikirim lewat WhatsApp Business API resmi atas nama toko. AI tidak pernah mengirim sendiri — selalu lewat tombol Anda.
-            </p>
-          </div>
-        </section>
-      )}
-    </div>
+      </div>
+    </>
   );
 }

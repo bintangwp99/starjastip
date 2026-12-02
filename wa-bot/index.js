@@ -1,0 +1,304 @@
+// =========================================================
+// STARJASTIP WA Bot — whatsapp-web.js (JALUR TIDAK RESMI)
+//
+// ⚠️ whatsapp-web.js bukan API resmi WhatsApp. Pemakaian otomatis dapat membuat
+//    nomor diblokir. Bot ini sengaja dibatasi agar seperti admin manusia:
+//    - TIDAK pernah memulai chat / broadcast; hanya membalas pembeli yang chat duluan
+//    - setiap balasan dikirim karena admin menekan "Kirim" di Kantor AI
+//    - jeda acak + status "mengetik", batas pesan per jam
+//
+// Fungsi:
+//   - pesan masuk (chat pribadi) → tabel percakapan_wa & pesan_wa (Kotak Masuk WA)
+//   - balasan yang Anda kirim dari HP → tercatat sebagai "dari HP"
+//   - antrean balasan dari Kantor AI (pesan_wa.status = 'antri') → dikirim
+//   - status terkirim / diterima / dibaca
+//   - QR login & status koneksi tampil di Kantor AI
+//
+// Jalankan:  cd wa-bot  →  npm install  →  salin .env.example jadi .env & isi  →  npm start
+// =========================================================
+import 'dotenv/config';
+import { existsSync } from 'node:fs';
+import { createClient } from '@supabase/supabase-js';
+import QRCode from 'qrcode';
+import qrcodeTerminal from 'qrcode-terminal';
+import pkg from 'whatsapp-web.js';
+
+const { Client, LocalAuth } = pkg;
+
+const URL_DB = process.env.SUPABASE_URL;
+const KUNCI = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!URL_DB || !KUNCI) {
+  console.error('❌ Isi SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY di wa-bot/.env (lihat .env.example).');
+  process.exit(1);
+}
+const JENDELA_MS = Number(process.env.JENDELA_JAM || 24) * 3600_000;
+const JEDA_MS = Math.max(3, Number(process.env.JEDA_DETIK || 5)) * 1000;
+const MAKS_PER_JAM = Math.max(1, Number(process.env.MAKS_PER_JAM || 40));
+
+const db = createClient(URL_DB, KUNCI, { auth: { persistSession: false } });
+const log = (...a) => console.log(new Date().toLocaleTimeString('id-ID'), ...a);
+const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------
+// Status bot (tampil di Kantor AI → Kotak Masuk WA)
+// ---------------------------------------------------------
+let statusSekarang = 'mati';
+async function setStatus(status, ekstra = {}) {
+  statusSekarang = status;
+  const { error } = await db
+    .from('status_wa_bot')
+    .upsert({ id: 1, status, qr: null, catatan: null, ...ekstra, diperbarui_pada: new Date().toISOString() });
+  if (error) log('⚠️ Gagal menyimpan status (sudah jalankan supabase/wa-bot.sql?):', error.message);
+}
+setInterval(() => setStatus(statusSekarang, statusSekarang === 'qr' ? { qr: qrTerakhir } : {}), 30_000); // detak jantung
+
+// ---------------------------------------------------------
+// Pembantu
+// ---------------------------------------------------------
+const KETERANGAN = {
+  image: 'Gambar',
+  video: 'Video',
+  ptt: 'Pesan suara',
+  audio: 'Audio',
+  document: 'Dokumen',
+  sticker: 'Stiker',
+  location: 'Lokasi',
+  vcard: 'Kontak',
+  multi_vcard: 'Kontak',
+};
+function isiPesan(msg) {
+  if (msg.type === 'chat') return msg.body || '';
+  const label = KETERANGAN[msg.type] ?? 'Pesan';
+  return `[${label}]${msg.body && msg.type !== 'location' ? ' ' + msg.body : ''}`;
+}
+const waktu = (msg) => new Date((msg.timestamp || Date.now() / 1000) * 1000).toISOString();
+const chatPribadi = (id) => typeof id === 'string' && (id.endsWith('@c.us') || id.endsWith('@lid'));
+
+/** Nomor & nama pembeli dari pesan (mendukung ID @lid versi WhatsApp terbaru). */
+async function identitas(msg, chatId) {
+  let nomor = chatId.split('@')[0];
+  let nama = null;
+  try {
+    const k = await msg.getContact();
+    if (k?.number) nomor = k.number;
+    nama = k?.pushname || k?.name || null;
+  } catch {
+    /* abaikan */
+  }
+  return { nomor: nomor.replace(/\D/g, ''), nama };
+}
+
+async function percakapan(nomor, chatId, nama) {
+  const { data } = await db.from('percakapan_wa').select('id,belum_dibaca,nama,wa_chat_id').eq('no_wa', nomor).maybeSingle();
+  if (data) {
+    if (data.wa_chat_id !== chatId) await db.from('percakapan_wa').update({ wa_chat_id: chatId }).eq('id', data.id);
+    return data;
+  }
+  const { data: baru, error } = await db
+    .from('percakapan_wa')
+    .upsert({ no_wa: nomor, nama, wa_chat_id: chatId }, { onConflict: 'no_wa' })
+    .select('id,belum_dibaca,nama,wa_chat_id')
+    .single();
+  if (error) throw new Error(`percakapan: ${error.message}`);
+  return baru;
+}
+
+// Pesan yang sedang dikirim bot sendiri (agar tidak dicatat dua kali sebagai "dari HP").
+const sedangDikirim = new Map(); // chatId → Set(isi)
+
+// ---------------------------------------------------------
+// Klien WhatsApp Web
+// ---------------------------------------------------------
+let qrTerakhir = null;
+/** Pakai Chrome/Edge yang sudah terpasang (tidak perlu mengunduh Chromium). Bisa diatur lewat CHROME_PATH. */
+const BROWSER = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].find((p) => p && existsSync(p));
+if (BROWSER) log('🌐 Memakai browser:', BROWSER);
+
+const client = new Client({
+  authStrategy: new LocalAuth({ dataPath: '.wwebjs_auth' }), // sesi login tersimpan di folder ini — JANGAN dibagikan
+  puppeteer: { headless: true, executablePath: BROWSER, args: ['--no-sandbox', '--disable-setuid-sandbox'] },
+});
+
+client.on('qr', async (qr) => {
+  log('📱 Scan QR ini dengan WhatsApp Business di HP: Setelan → Perangkat tertaut → Tautkan perangkat');
+  qrcodeTerminal.generate(qr, { small: true });
+  qrTerakhir = await QRCode.toDataURL(qr, { margin: 1, width: 280 });
+  await setStatus('qr', { qr: qrTerakhir });
+});
+client.on('authenticated', () => log('🔐 Login berhasil'));
+client.on('auth_failure', (m) => {
+  log('❌ Login gagal:', m);
+  setStatus('terputus', { catatan: `Login gagal: ${m}` });
+});
+client.on('ready', async () => {
+  qrTerakhir = null;
+  const nomor = client.info?.wid?.user ?? null;
+  log(`✅ Terhubung sebagai ${nomor}`);
+  await setStatus('terhubung', { nomor });
+});
+client.on('disconnected', async (alasan) => {
+  log('⚠️ Terputus:', alasan);
+  await setStatus('terputus', { catatan: String(alasan) });
+});
+
+// Pesan masuk dari pembeli
+client.on('message', async (msg) => {
+  try {
+    if (msg.fromMe || !chatPribadi(msg.from) || msg.isStatus) return;
+    const { nomor, nama } = await identitas(msg, msg.from);
+    const isi = isiPesan(msg).slice(0, 4000);
+    const pada = waktu(msg);
+    const p = await percakapan(nomor, msg.from, nama);
+    const { error } = await db.from('pesan_wa').insert({
+      percakapan_id: p.id,
+      arah: 'masuk',
+      wa_message_id: msg.id._serialized,
+      tipe: msg.type,
+      isi,
+      sumber: 'bot',
+      dibuat_pada: pada,
+    });
+    if (error?.code === '23505') return;
+    if (error) throw new Error(error.message);
+    await db
+      .from('percakapan_wa')
+      .update({
+        nama: nama || p.nama,
+        pesan_terakhir: isi.slice(0, 200),
+        terakhir_pada: pada,
+        terakhir_masuk_pada: pada,
+        belum_dibaca: (p.belum_dibaca ?? 0) + 1,
+      })
+      .eq('id', p.id);
+    log(`📩 ${nama || nomor}: ${isi.slice(0, 60)}`);
+  } catch (e) {
+    log('⚠️ Gagal mencatat pesan masuk:', e.message);
+  }
+});
+
+// Pesan yang Anda kirim dari HP (atau WhatsApp Web lain)
+client.on('message_create', async (msg) => {
+  try {
+    if (!msg.fromMe || !chatPribadi(msg.to)) return;
+    const antre = sedangDikirim.get(msg.to);
+    if (antre?.has(msg.body)) return; // dikirim bot sendiri — dicatat oleh pemroses antrean
+    const { nomor } = await identitas(msg, msg.to);
+    const p = await percakapan(nomor, msg.to, null);
+    const isi = isiPesan(msg).slice(0, 4000);
+    const { error } = await db.from('pesan_wa').insert({
+      percakapan_id: p.id,
+      arah: 'keluar',
+      wa_message_id: msg.id._serialized,
+      tipe: msg.type,
+      isi,
+      status: 'terkirim',
+      sumber: 'aplikasi',
+      dibuat_pada: waktu(msg),
+    });
+    if (error?.code === '23505') return;
+    if (error) throw new Error(error.message);
+    await db
+      .from('percakapan_wa')
+      .update({ pesan_terakhir: isi.slice(0, 200), terakhir_pada: waktu(msg), belum_dibaca: 0, draf: null, draf_untuk: null })
+      .eq('id', p.id);
+  } catch (e) {
+    log('⚠️ Gagal mencatat pesan dari HP:', e.message);
+  }
+});
+
+// Centang: 1 terkirim, 2 diterima, 3/4 dibaca
+const ACK = { 1: 'terkirim', 2: 'diterima', 3: 'dibaca', 4: 'dibaca' };
+const PERINGKAT = { antri: 0, mengirim: 0, terkirim: 1, diterima: 2, dibaca: 3 };
+client.on('message_ack', async (msg, ack) => {
+  const status = ACK[ack];
+  if (!status || !msg.fromMe) return;
+  const { data } = await db.from('pesan_wa').select('id,status').eq('wa_message_id', msg.id._serialized).maybeSingle();
+  if (!data || (PERINGKAT[status] ?? 0) <= (PERINGKAT[data.status] ?? 0)) return;
+  await db.from('pesan_wa').update({ status }).eq('id', data.id);
+});
+
+// ---------------------------------------------------------
+// Antrean balasan dari Kantor AI (dikirim satu per satu, dengan jeda)
+// ---------------------------------------------------------
+const riwayatKirim = []; // waktu kirim, untuk batas per jam
+let sibuk = false;
+
+async function prosesAntrean() {
+  if (sibuk || statusSekarang !== 'terhubung') return;
+  sibuk = true;
+  try {
+    const { data: antre } = await db
+      .from('pesan_wa')
+      .select('id,percakapan_id,isi')
+      .eq('status', 'antri')
+      .order('dibuat_pada')
+      .limit(5);
+    for (const m of antre ?? []) {
+      // Klaim pesan (cegah terkirim dua kali)
+      const { data: klaim } = await db.from('pesan_wa').update({ status: 'mengirim' }).eq('id', m.id).eq('status', 'antri').select('id');
+      if (!klaim?.length) continue;
+      const gagal = (error) => db.from('pesan_wa').update({ status: 'gagal', error }).eq('id', m.id);
+
+      const { data: pc } = await db.from('percakapan_wa').select('no_wa,wa_chat_id,terakhir_masuk_pada').eq('id', m.percakapan_id).single();
+      // Pengaman: hanya membalas pembeli yang baru saja chat — bot tidak memulai percakapan.
+      const masuk = pc?.terakhir_masuk_pada ? new Date(pc.terakhir_masuk_pada).getTime() : 0;
+      if (Date.now() - masuk > JENDELA_MS) {
+        await gagal(`Tidak dikirim: pembeli belum chat dalam ${JENDELA_MS / 3600_000} jam terakhir (pengaman anti-blokir).`);
+        continue;
+      }
+      const satuJam = Date.now() - 3600_000;
+      while (riwayatKirim.length && riwayatKirim[0] < satuJam) riwayatKirim.shift();
+      if (riwayatKirim.length >= MAKS_PER_JAM) {
+        await db.from('pesan_wa').update({ status: 'antri' }).eq('id', m.id); // coba lagi nanti
+        log('⏸ Batas pesan per jam tercapai, antrean ditunda.');
+        break;
+      }
+
+      try {
+        const chatId = pc.wa_chat_id || (await client.getNumberId(pc.no_wa))?._serialized;
+        if (!chatId) throw new Error('Nomor tidak terdaftar di WhatsApp');
+        // Seperti manusia: tampilkan "mengetik..." lalu jeda acak
+        const chat = await client.getChatById(chatId);
+        await chat.sendSeen().catch(() => {});
+        await chat.sendStateTyping().catch(() => {});
+        await tidur(1500 + Math.min(6000, m.isi.length * 35) + Math.random() * 1500);
+        if (!sedangDikirim.has(chatId)) sedangDikirim.set(chatId, new Set());
+        sedangDikirim.get(chatId).add(m.isi);
+        const terkirim = await client.sendMessage(chatId, m.isi);
+        setTimeout(() => sedangDikirim.get(chatId)?.delete(m.isi), 30_000);
+        riwayatKirim.push(Date.now());
+        await db.from('pesan_wa').update({ status: 'terkirim', wa_message_id: terkirim.id._serialized, error: null }).eq('id', m.id);
+        log(`📤 Terkirim ke ${pc.no_wa}`);
+      } catch (e) {
+        await gagal(String(e.message || e).slice(0, 300));
+        log('❌ Gagal kirim:', e.message);
+      }
+      await tidur(JEDA_MS + Math.random() * 2000);
+    }
+  } finally {
+    sibuk = false;
+  }
+}
+setInterval(prosesAntrean, 3000);
+
+// ---------------------------------------------------------
+process.on('SIGINT', async () => {
+  log('Menutup bot...');
+  await setStatus('mati');
+  await client.destroy().catch(() => {});
+  process.exit(0);
+});
+
+log('🚀 Menyalakan WhatsApp Web...');
+await setStatus('mati', { catatan: 'Menyalakan...' });
+client.initialize();

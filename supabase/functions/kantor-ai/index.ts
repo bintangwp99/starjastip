@@ -907,17 +907,42 @@ async function drafWa(db: Db, percakapanId: string, situs: string) {
   return baru;
 }
 
+/**
+ * Jalur kirim WhatsApp:
+ *   'resmi' → WhatsApp Cloud API (butuh WA_TOKEN & WA_PHONE_NUMBER_ID)
+ *   'webjs' → masuk antrean, dikirim bot whatsapp-web.js di komputer Anda (folder wa-bot/)
+ * Secret WA_JALUR boleh diisi untuk memaksa; jika kosong: 'resmi' bila WA_TOKEN ada, selain itu 'webjs'.
+ */
+const jalurWa = () => Deno.env.get('WA_JALUR') ?? (Deno.env.get('WA_TOKEN') ? 'resmi' : 'webjs');
+
 async function kirimWa(db: Db, percakapanId: string, isi: string) {
+  const { data: pc } = await db.from('percakapan_wa').select('id,no_wa,terakhir_masuk_pada').eq('id', percakapanId).maybeSingle();
+  if (!pc) throw new Error('Percakapan tidak ditemukan');
+  // Aturan WhatsApp (dan pengaman anti-blokir untuk bot): hanya membalas dalam 24 jam sejak pesan terakhir pembeli.
+  const masuk = pc.terakhir_masuk_pada ? new Date(pc.terakhir_masuk_pada as string).getTime() : 0;
+  if (Date.now() - masuk > JENDELA_24_JAM) {
+    throw new Error('Sudah lewat 24 jam sejak pesan terakhir pembeli. Balas dari aplikasi WA Business di HP atau tunggu pembeli chat lagi.');
+  }
+
+  if (jalurWa() === 'webjs') {
+    // Masuk antrean; bot wa-bot mengirimkannya (dengan jeda & status mengetik).
+    const sekarang = new Date().toISOString();
+    const { data: pesan, error } = await db
+      .from('pesan_wa')
+      .insert({ percakapan_id: percakapanId, arah: 'keluar', isi, status: 'antri', sumber: 'api', dibuat_pada: sekarang })
+      .select('*')
+      .single();
+    if (error) throw new Error(`Gagal memasukkan antrean: ${error.message}`);
+    await db
+      .from('percakapan_wa')
+      .update({ pesan_terakhir: isi.slice(0, 200), terakhir_pada: sekarang, belum_dibaca: 0, draf: null, draf_untuk: null, draf_peringatan: [], draf_catatan: null })
+      .eq('id', percakapanId);
+    return pesan;
+  }
+
   const token = Deno.env.get('WA_TOKEN');
   const idNomor = Deno.env.get('WA_PHONE_NUMBER_ID');
   if (!token || !idNomor) throw new Error('WA_TOKEN / WA_PHONE_NUMBER_ID belum diisi di Supabase → Edge Functions → Secrets');
-  const { data: pc } = await db.from('percakapan_wa').select('id,no_wa,terakhir_masuk_pada').eq('id', percakapanId).maybeSingle();
-  if (!pc) throw new Error('Percakapan tidak ditemukan');
-  // Aturan WhatsApp: pesan bebas hanya boleh dalam 24 jam sejak pesan terakhir pembeli.
-  const masuk = pc.terakhir_masuk_pada ? new Date(pc.terakhir_masuk_pada as string).getTime() : 0;
-  if (Date.now() - masuk > JENDELA_24_JAM) {
-    throw new Error('Sudah lewat 24 jam sejak pesan terakhir pembeli. Aturan WhatsApp: hanya pesan template yang boleh dikirim — balas dari aplikasi WA Business di HP atau tunggu pembeli chat lagi.');
-  }
   const res = await fetch(`https://graph.facebook.com/${Deno.env.get('WA_API_VERSION') ?? 'v23.0'}/${idNomor}/messages`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
