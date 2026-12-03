@@ -1314,15 +1314,33 @@ interface PesananTunggu {
 
 type HasilBukti =
   | { jenis: 'lunas'; pesanan: PesananTunggu; nominal: number }
-  | { jenis: 'cek_manual'; alasan: string; pesanan: PesananTunggu | null; nominal: number }
+  | {
+      jenis: 'cek_manual';
+      alasan: string;
+      pesanan: PesananTunggu | null;
+      nominal: number;
+      /** total tagihan − nominal di bukti (positif = kurang bayar, negatif = lebih bayar). */
+      selisih?: number;
+      /** pesanan yang dimaksud sudah tercatat lunas sebelumnya */
+      sudahLunas?: boolean;
+    }
   | { jenis: 'bukan_bukti' };
+
+const POLA_KODE = /STJ-\d{6}-[A-Z0-9]{4}/g;
+const kePesanan = (p: Record<string, any>): PesananTunggu => ({
+  id: p.id,
+  kode: p.kode,
+  total: Number(p.total),
+  status: p.status,
+  nama: p.pemesan?.nama ?? '',
+});
 
 async function cekBuktiBayar(
   db: Db,
   pc: { id: string; no_wa: string },
   msg: { wa_message_id: string | null; media_path: string; media_mime: string | null },
 ): Promise<HasilBukti | null> {
-  // Pesanan yang menunggu pembayaran: dari kode di chat (30 pesan terakhir) atau dari nomor WA pemesan.
+  // 1) Kode pesanan yang dimaksud pembeli: kode TERBARU di chat (termasuk keterangan gambar ini).
   const { data: chat } = await db
     .from('pesan_wa')
     .select('isi')
@@ -1330,7 +1348,11 @@ async function cekBuktiBayar(
     .eq('arah', 'masuk')
     .order('dibuat_pada', { ascending: false })
     .limit(30);
-  const kodeChat = [...new Set(daftar<{ isi: string }>(chat).flatMap((m) => (m.isi ?? '').toUpperCase().match(/STJ-\d{6}-[A-Z0-9]{4}/g) ?? []))];
+  let kode = daftar<{ isi: string }>(chat)
+    .map((m) => (m.isi ?? '').toUpperCase().match(POLA_KODE)?.at(-1))
+    .find(Boolean) as string | undefined;
+
+  // 2) Tagihan yang masih menunggu pembayaran milik nomor WA ini (cadangan jika tidak ada kode).
   const { data: ps } = await db
     .from('pesanan')
     .select('id,kode,total,status,dibuat_pada,pemesan(nama,no_wa)')
@@ -1339,15 +1361,16 @@ async function cekBuktiBayar(
     .order('dibuat_pada', { ascending: false })
     .limit(200);
   const nomor = normNo(pc.no_wa);
-  const calon: PesananTunggu[] = daftar<Record<string, any>>(ps)
-    .filter((p) => kodeChat.includes(p.kode) || normNo(p.pemesan?.no_wa) === nomor)
-    .map((p) => ({ id: p.id, kode: p.kode, total: Number(p.total), status: p.status, nama: p.pemesan?.nama ?? '' }));
-  if (!calon.length) return null; // tidak ada tagihan → perlakukan seperti gambar biasa
+  const tagihanNomor = daftar<Record<string, any>>(ps)
+    .filter((p) => normNo(p.pemesan?.no_wa) === nomor)
+    .map(kePesanan);
+  if (!kode && !tagihanNomor.length) return null; // tidak ada tagihan → perlakukan seperti gambar biasa
 
-  // Unduh gambar dari Storage (bucket privat) lalu kirim ke model yang bisa membaca gambar.
+  // 3) Baca gambar dengan AI (model yang bisa melihat gambar).
   const { data: file, error } = await db.storage.from('wa-media').download(msg.media_path);
-  if (error || !file) return { jenis: 'cek_manual', alasan: 'gambar bukti tidak bisa dibuka', pesanan: calon[0], nominal: 0 };
-  if (file.size > 5 * 1024 * 1024) return { jenis: 'cek_manual', alasan: 'gambar terlalu besar untuk dicek AI', pesanan: calon[0], nominal: 0 };
+  const cadangan = tagihanNomor[0] ?? null;
+  if (error || !file) return { jenis: 'cek_manual', alasan: 'gambar bukti tidak bisa dibuka', pesanan: cadangan, nominal: 0 };
+  if (file.size > 5 * 1024 * 1024) return { jenis: 'cek_manual', alasan: 'gambar terlalu besar untuk dicek AI', pesanan: cadangan, nominal: 0 };
   const dataUri = `data:${msg.media_mime || 'image/jpeg'};base64,${keBase64(await file.arrayBuffer())}`;
 
   const schema = obj({
@@ -1356,46 +1379,79 @@ async function cekBuktiBayar(
     nominal: { type: 'integer', description: 'Jumlah yang dibayar dalam Rupiah tanpa titik (mis. 122000); 0 jika tidak terbaca' },
     penerima: str('Nama penerima/merchant persis seperti tertulis; kosong jika tidak ada'),
     waktu: str('Tanggal & jam transaksi seperti tertulis; kosong jika tidak ada'),
+    kode_di_gambar: str('Kode berawalan STJ- yang tertulis di gambar (mis. di berita/catatan transfer); kosong jika tidak ada'),
     catatan: str('Hal mencurigakan (mis. tampak diedit, nominal terpotong); kosong jika tidak ada'),
   });
-  let baca: { bukti_bayar: boolean; berhasil: boolean; nominal: number; penerima: string; waktu: string; catatan: string };
+  let baca: {
+    bukti_bayar: boolean;
+    berhasil: boolean;
+    nominal: number;
+    penerima: string;
+    waktu: string;
+    kode_di_gambar: string;
+    catatan: string;
+  };
   try {
     baca = await tanyaAi(
       'Peranmu: RANI, Admin Pesanan STARJASTIP. Kamu membaca bukti pembayaran dengan teliti dan jujur. Jangan menebak angka yang tidak terbaca.',
-      `Baca gambar ini. Apakah ini bukti pembayaran? Tulis nominal yang dibayar (bukan saldo, bukan biaya admin), nama penerima/merchant, status, dan waktu transaksi.`,
+      'Baca gambar ini. Apakah ini bukti pembayaran? Tulis nominal yang dibayar (bukan saldo, bukan biaya admin), nama penerima/merchant, status, waktu transaksi, dan kode STJ- jika ada di berita transfer.',
       schema,
       'low',
       dataUri,
     );
   } catch (e) {
-    return { jenis: 'cek_manual', alasan: `AI belum bisa membaca gambar: ${(e as Error).message}`, pesanan: calon[0], nominal: 0 };
+    return { jenis: 'cek_manual', alasan: `AI belum bisa membaca gambar: ${(e as Error).message}`, pesanan: cadangan, nominal: 0 };
   }
   if (!baca.bukti_bayar) return { jenis: 'bukan_bukti' };
+  kode ??= String(baca.kode_di_gambar ?? '').toUpperCase().match(POLA_KODE)?.[0];
 
   const nominal = Math.round(Number(baca.nominal) || 0);
-  const cocok = calon.filter((p) => p.total === nominal);
-  const pilih = cocok.find((p) => kodeChat.includes(p.kode)) ?? (cocok.length === 1 ? cocok[0] : null);
-  const penerimaOk = hurufAngka(baca.penerima).includes(hurufAngka(MERCHANT_QRIS()));
   const ringkas = `Rp${nominal.toLocaleString('id-ID')} ke "${baca.penerima || '-'}" (${baca.waktu || 'waktu tidak terbaca'})`;
 
+  // 4) Tentukan pesanan yang dibayar.
+  let target: PesananTunggu | null = null;
+  if (kode) {
+    // Pembeli menyebut kode → HANYA pesanan itu yang dibandingkan (tidak menebak pesanan lain).
+    const { data: pk } = await db.from('pesanan').select('id,kode,total,status,pemesan(nama,no_wa)').eq('kode', kode).maybeSingle();
+    if (!pk) return { jenis: 'cek_manual', alasan: `kode pesanan ${kode} tidak ditemukan — ${ringkas}`, pesanan: cadangan, nominal };
+    target = kePesanan(pk as Record<string, any>);
+  } else {
+    const cocok = tagihanNomor.filter((p) => p.total === nominal);
+    if (cocok.length > 1)
+      return { jenis: 'cek_manual', alasan: `nominal ${ringkas} sama dengan beberapa pesanan (${cocok.map((p) => p.kode).join(', ')})`, pesanan: null, nominal };
+    target = cocok[0] ?? (tagihanNomor.length === 1 ? tagihanNomor[0] : null);
+    if (!target)
+      return {
+        jenis: 'cek_manual',
+        alasan: `nominal ${ringkas} tidak sama dengan tagihan mana pun (${tagihanNomor.map((p) => `${p.kode} ${formatRp(p.total)}`).join(', ')})`,
+        pesanan: null,
+        nominal,
+      };
+  }
+
+  // 5) Bandingkan total tagihan pesanan itu dengan nominal transfer di gambar.
+  if (target.status !== 'menunggu_pembayaran') {
+    return target.status === 'dibatalkan'
+      ? { jenis: 'cek_manual', alasan: `pesanan ${target.kode} berstatus dibatalkan — ${ringkas}`, pesanan: target, nominal }
+      : { jenis: 'cek_manual', alasan: `pesanan ${target.kode} sudah tercatat lunas sebelumnya; bukti baru ${ringkas} (bayar dobel?)`, pesanan: target, nominal, sudahLunas: true };
+  }
+  const selisih = target.total - nominal;
   const alasan = !baca.berhasil
     ? `status transaksi bukan "berhasil" — ${ringkas}`
     : !nominal
-      ? 'nominal tidak terbaca'
-      : !pilih
-        ? cocok.length > 1
-          ? `nominal ${ringkas} cocok dengan beberapa pesanan`
-          : `nominal ${ringkas} tidak sama dengan total pesanan (${calon.map((p) => `${p.kode} ${formatRp(p.total)}`).join(', ')})`
-        : !penerimaOk
+      ? 'nominal di bukti tidak terbaca'
+      : selisih !== 0
+        ? `nominal ${ringkas} ≠ total ${target.kode} ${formatRp(target.total)} (${selisih > 0 ? 'kurang' : 'lebih'} ${formatRp(Math.abs(selisih))})`
+        : !hurufAngka(baca.penerima).includes(hurufAngka(MERCHANT_QRIS()))
           ? `penerima bukan ${MERCHANT_QRIS()} — ${ringkas}`
           : baca.catatan
             ? `AI curiga: ${baca.catatan}`
             : '';
-  if (alasan) return { jenis: 'cek_manual', alasan, pesanan: pilih ?? calon[0], nominal };
+  if (alasan) return { jenis: 'cek_manual', alasan, pesanan: target, nominal, selisih: nominal && selisih ? selisih : undefined };
 
-  // Lunas → ubah status (hanya jika masih menunggu pembayaran).
-  const catatan = `✅ Lunas otomatis (Rani AI, ${tglWib(new Date())} WIB): bukti QRIS ${ringkas}. Cocokkan dengan mutasi QRIS sebelum belanja.`;
-  const { data: lama } = await db.from('pesanan').select('catatan_admin').eq('id', pilih!.id).maybeSingle();
+  // 6) Cocok persis → lunas (hanya jika masih menunggu pembayaran).
+  const catatan = `✅ Lunas otomatis (Rani AI, ${tglWib(new Date())} WIB): bukti QRIS ${ringkas} = total ${formatRp(target.total)}. Cocokkan dengan mutasi QRIS sebelum belanja.`;
+  const { data: lama } = await db.from('pesanan').select('catatan_admin').eq('id', target.id).maybeSingle();
   const { data: ubah, error: e2 } = await db
     .from('pesanan')
     .update({
@@ -1405,11 +1461,11 @@ async function cekBuktiBayar(
       bukti_bayar_path: msg.media_path,
       catatan_admin: [lama?.catatan_admin, catatan].filter(Boolean).join('\n'),
     })
-    .eq('id', pilih!.id)
+    .eq('id', target.id)
     .eq('status', 'menunggu_pembayaran')
     .select('id');
-  if (e2 || !ubah?.length) return { jenis: 'cek_manual', alasan: `gagal mengubah status: ${e2?.message ?? 'status sudah berubah'}`, pesanan: pilih, nominal };
-  return { jenis: 'lunas', pesanan: pilih!, nominal };
+  if (e2 || !ubah?.length) return { jenis: 'cek_manual', alasan: `gagal mengubah status: ${e2?.message ?? 'status sudah berubah'}`, pesanan: target, nominal };
+  return { jenis: 'lunas', pesanan: target, nominal };
 }
 
 /** Ucapan terima kasih + notifikasi ke pemilik setelah Rani mengecek bukti bayar. */
@@ -1425,8 +1481,12 @@ async function tanggapiBukti(
   const sapa = p?.nama ? ` ${p.nama.trim().split(/\s+/)[0]}` : '';
   const lunas = b.jenis === 'lunas';
   const balasan = lunas
-    ? `Terima kasih Kak${sapa} 🙏 Pembayaran ${formatRp(b.nominal)} untuk pesanan *${p!.kode}* sudah kami terima, status pesanan sekarang *Sudah dibayar* ✅\n\nBarang akan kami belikan langsung di UAE. Status pesanan bisa dicek kapan saja di ${situs}/cek-pesanan 😊`
-    : `Terima kasih Kak${sapa} 🙏 Bukti pembayarannya sudah kami terima. Admin akan mengecek dan mengonfirmasi pesanan${p ? ` *${p.kode}*` : ''} secepatnya ya 😊`;
+    ? `Terima kasih Kak${sapa} 🙏 Pembayaran ${formatRp(b.nominal)} untuk pesanan *${p!.kode}* sudah kami terima dan sesuai dengan total tagihan, status pesanan sekarang *Sudah dibayar* ✅\n\nBarang akan kami belikan langsung di UAE. Status pesanan bisa dicek kapan saja di ${situs}/cek-pesanan 😊`
+    : b.sudahLunas
+      ? `Terima kasih Kak${sapa} 🙏 Pesanan *${p!.kode}* sudah tercatat lunas sebelumnya. Kalau ini pembayaran tambahan, admin akan mengecek dan mengabari Kakak ya 😊`
+      : b.selisih && p
+        ? `Terima kasih Kak${sapa} 🙏 Bukti pembayarannya sudah kami terima. Nominal di bukti ${formatRp(b.nominal)}, sedangkan total pesanan *${p.kode}* ${formatRp(p.total)} (${b.selisih > 0 ? 'kurang' : 'lebih'} ${formatRp(Math.abs(b.selisih))}). Admin akan mengecek dan mengabari Kakak secepatnya ya 😊`
+        : `Terima kasih Kak${sapa} 🙏 Bukti pembayarannya sudah kami terima. Admin akan mengecek dan mengonfirmasi pesanan${p ? ` *${p.kode}*` : ''} secepatnya ya 😊`;
 
   if (!lunas && p) {
     // Simpan bukti di pesanan agar admin tinggal mencocokkan.
