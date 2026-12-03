@@ -1936,6 +1936,7 @@ async function buatVideo(db: Db, id: string, arahan: string) {
         slide_ke: { type: 'integer', description: 'Untuk jenis "slide": nomor slide desain Arka (mulai 1); selain itu 0' },
         durasi: { type: 'number', description: 'Detik, 1.5 - 4' },
         animasi: { type: 'string', enum: ANIMASI },
+        ucapan: str('Hanya untuk adegan pembuka: sapaan maskot Kak Star di balon kata, maks 50 karakter; selain itu kosong'),
       }),
       '5-8 adegan, total 12-20 detik',
     ),
@@ -1949,6 +1950,7 @@ Jenis adegan yang bisa dianimasikan website:
 - kupon: kotak kupon kode referal berkedip${kupon ? '' : ' (JANGAN dipakai: konten ini tidak punya kode referal)'}
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
 - penutup: ajakan pesan + link (adegan TERAKHIR)
+Video dibawakan maskot kartun "Kak Star" (perempuan berhijab emas): di adegan pembuka ia melambai dan berkata sesuatu lewat balon kata (isi kolom ucapan, ramah & singkat, mis. "Halo Kak! Coklat Dubai viral sudah bisa PO 🍫").
 Animasi: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka).
 Jangan menulis harga di teks (harga tampil otomatis). Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
 
@@ -1977,20 +1979,21 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
         slide_ke: Math.min(slides.length, Math.max(jenis === 'slide' ? 1 : 0, Math.round(Number(a.slide_ke) || 0))),
         durasi: Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
         animasi: ANIMASI.includes(String(a.animasi)) ? String(a.animasi) : 'zoom',
+        ucapan: jenis === 'pembuka' ? potong(a.ucapan, 70) : '',
       };
     })
     .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id));
 
   // Pastikan struktur video selalu lengkap: pembuka → ... → (kupon) → penutup.
   if (adegan[0]?.jenis !== 'pembuka')
-    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik' });
+    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '' });
   if (!adegan.some((a) => a.jenis === 'produk' || a.jenis === 'slide'))
-    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom' });
+    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '' });
   const tanpaPenutup = adegan.filter((a) => a.jenis !== 'penutup');
   if (kupon && !tanpaPenutup.some((a) => a.jenis === 'kupon'))
-    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop' });
+    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '' });
   const penutup = adegan.find((a) => a.jenis === 'penutup') ?? {
-    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop',
+    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '',
   };
   const video = { konsep: potong(hasil.konsep, 300), adegan: [...tanpaPenutup, penutup].slice(0, 10), kupon: kupon ?? null, dibuat_pada: new Date().toISOString() };
 

@@ -6,6 +6,7 @@
 // =========================================================
 import { PO_TUTUP } from '../config/toko';
 import { formatRupiah, hitungHargaJual } from './harga';
+import { balonKata, gambarMaskot } from './maskot';
 import type { AdeganVideo, KuponStory, Produk } from './types';
 
 export const W = 1080;
@@ -22,6 +23,8 @@ export interface AsetVideo {
   kupon: KuponStory | null;
   tanggal: string; // tanggal tayang (untuk hitung mundur)
   domain: string;
+  /** Tampilkan maskot kartun "Kak Star". */
+  maskot: boolean;
 }
 
 // ---------- easing & pembantu ----------
@@ -182,12 +185,13 @@ function masuk(c: CanvasRenderingContext2D, animasi: string, p: number) {
   c.globalAlpha *= jepit(p * 2.5);
 }
 
-function adeganPembuka(c: CanvasRenderingContext2D, a: AdeganVideo, t: number) {
+function adeganPembuka(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
   const p = t / 0.7;
   const teks = a.animasi === 'ketik' ? a.teks.slice(0, Math.ceil(a.teks.length * jepit(t / Math.max(0.8, a.durasi * 0.5)))) : a.teks;
   c.save();
   if (a.animasi !== 'ketik') masuk(c, a.animasi, p);
-  const akhir = teksTengah(c, teks, 820, { ukuran: 108, warna: '#FFFFFF', maksBaris: 4 });
+  // Dengan maskot: judul naik ke atas, separuh bawah untuk maskot & balon kata.
+  const akhir = teksTengah(c, teks, aset.maskot ? 470 : 820, { ukuran: aset.maskot ? 96 : 108, warna: '#FFFFFF', maksBaris: aset.maskot ? 3 : 4 });
   c.restore();
   c.save();
   c.globalAlpha *= jepit((t - 0.5) / 0.5);
@@ -195,7 +199,7 @@ function adeganPembuka(c: CanvasRenderingContext2D, a: AdeganVideo, t: number) {
   c.fillStyle = EMAS;
   const lebar = 260 * keluar((t - 0.4) / 0.6);
   c.fillRect(W / 2 - lebar / 2, akhir + 20, lebar, 8);
-  teksTengah(c, a.subteks, akhir + 110, { ukuran: 46, font: 'isi', tebal: 600, warna: 'rgba(255,255,255,0.8)' });
+  teksTengah(c, a.subteks, akhir + (aset.maskot ? 80 : 110), { ukuran: aset.maskot ? 40 : 46, font: 'isi', tebal: 600, warna: 'rgba(255,255,255,0.8)' });
   c.restore();
 }
 
@@ -341,7 +345,7 @@ function adeganKupon(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, ase
   c.restore();
   c.save();
   c.globalAlpha *= jepit((t - 0.8) / 0.4);
-  teksTengah(c, a.subteks || 'Masukkan kodenya di halaman checkout', 1340, { ukuran: 40, font: 'isi', tebal: 600, warna: 'rgba(255,255,255,0.8)', maksBaris: 2 });
+  teksTengah(c, a.subteks || 'Masukkan kodenya di halaman checkout', 1340, { ukuran: 40, font: 'isi', tebal: 600, warna: 'rgba(255,255,255,0.8)', maksBaris: 2, lebar: aset.maskot ? W - 400 : undefined });
   c.restore();
 }
 
@@ -371,7 +375,7 @@ function adeganHitungMundur(c: CanvasRenderingContext2D, a: AdeganVideo, t: numb
   c.restore();
   c.save();
   c.globalAlpha *= jepit((t - 0.6) / 0.4);
-  teksTengah(c, a.teks, 1300, { ukuran: 64, warna: EMAS_TERANG, maksBaris: 2 });
+  teksTengah(c, a.teks, 1300, { ukuran: 64, warna: EMAS_TERANG, maksBaris: 2, lebar: aset.maskot ? W - 400 : undefined });
   c.restore();
 }
 
@@ -429,8 +433,33 @@ function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, as
   else if (a.jenis === 'kupon') adeganKupon(c, a, t, aset);
   else if (a.jenis === 'hitung_mundur') adeganHitungMundur(c, a, t, aset);
   else if (a.jenis === 'penutup') adeganPenutup(c, a, t, aset);
-  else adeganPembuka(c, a, t);
+  else adeganPembuka(c, a, t, aset);
+  if (aset.maskot) maskotAdegan(c, a, t);
   footer(c);
+}
+
+/** Maskot "Kak Star" di tiap adegan: posisi & gaya disesuaikan agar tidak menutupi isi. */
+function maskotAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number) {
+  const muncul = (mulai: number) => (t - mulai) / 0.6;
+  switch (a.jenis) {
+    case 'pembuka': {
+      gambarMaskot(c, { x: 300, y: 1600, tinggi: 560, pose: 'lambai', t, bicara: t > 0.6 && t < a.durasi - 0.3, masuk: muncul(0) });
+      balonKata(c, 540, 1110, 470, a.ucapan || 'Halo Kak! 👋 Oleh-oleh asli UAE nih!', 420, 1190, (t - 0.7) / 0.35);
+      break;
+    }
+    case 'produk':
+      gambarMaskot(c, { x: 150, y: 1625, tinggi: 330, pose: 'tunjuk', t, masuk: muncul(0.2) });
+      break;
+    case 'kupon':
+      gambarMaskot(c, { x: 965, y: 1625, tinggi: 300, pose: 'sorak', t, cermin: true, masuk: muncul(0.3) });
+      break;
+    case 'hitung_mundur':
+      gambarMaskot(c, { x: 960, y: 1625, tinggi: 300, pose: 'tunjuk', t, cermin: true, bicara: true, masuk: muncul(0.2) });
+      break;
+    case 'penutup':
+      gambarMaskot(c, { x: 110, y: 1630, tinggi: 245, pose: 'loncat', t, bicara: t < 1.6, masuk: muncul(0.1) });
+      break;
+  }
 }
 
 /** Gambar satu frame pada detik ke-`waktu`. */

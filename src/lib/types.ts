@@ -163,6 +163,8 @@ export interface AdeganVideo {
   slide_ke: number;
   durasi: number; // detik
   animasi: 'zoom' | 'geser' | 'pop' | 'ketik';
+  /** Ucapan maskot di balon kata (adegan pembuka). */
+  ucapan?: string;
 }
 
 export interface VideoKonten {
@@ -170,6 +172,8 @@ export interface VideoKonten {
   adegan: AdeganVideo[];
   kupon: KuponStory | null;
   dibuat_pada: string;
+  /** Tampilkan maskot kartun (default ya). */
+  maskot?: boolean;
 }
 
 export interface TugasKonten {

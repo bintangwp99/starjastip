@@ -33,6 +33,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [memutar, setMemutar] = useState(false);
   const [merekam, setMerekam] = useState(false);
   const [progres, setProgres] = useState(0);
+  const [maskot, setMaskot] = useState(true);
   const video = t.video ?? null;
   const total = video ? durasiTotal(video.adegan) : 0;
   const mp4 = (formatRekaman() ?? '').startsWith('video/mp4');
@@ -67,6 +68,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
       kupon: v.kupon ?? t.desain?.kupon ?? null,
       tanggal: t.tanggal_tayang,
       domain: window.location.host,
+      maskot,
     };
   }
 
@@ -156,6 +158,19 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                   </li>
                 ))}
               </ol>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={maskot}
+                  onChange={(e) => {
+                    kendali.current?.berhenti();
+                    setMemutar(false);
+                    setMaskot(e.target.checked);
+                  }}
+                  disabled={merekam}
+                />
+                🧕 Tampilkan maskot <b>Kak Star</b> (melambai, menunjuk produk, bersorak)
+              </label>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-garis" onClick={pratinjau} disabled={merekam}>
                   {memutar ? '⏸ Hentikan' : '▶ Putar pratinjau'}
