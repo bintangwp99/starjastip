@@ -1449,7 +1449,7 @@ Deno.serve(async (req) => {
     try {
       return json(200, {
         ok: true,
-        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? 'https://starjastip.pages.dev')),
+        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? Deno.env.get('SITE_URL') ?? 'https://starjastip.pages.dev')),
       });
     } catch (e) {
       console.error(e);

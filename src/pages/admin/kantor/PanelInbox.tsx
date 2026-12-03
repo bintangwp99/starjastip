@@ -400,8 +400,8 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
                 </button>
               </div>
               <p className="text-[11px] text-gray-400">
-                Pesan dikirim atas nama toko lewat jalur yang aktif (API resmi atau bot). AI tidak pernah mengirim sendiri — selalu lewat
-                tombol Anda.
+                Pesan dikirim atas nama toko lewat jalur yang aktif (API resmi atau bot). Jika mode “Nadia balas otomatis” ON, chat
+                yang aman dibalas sendiri oleh Nadia; selain itu selalu lewat tombol Anda.
               </p>
             </div>
           </section>
