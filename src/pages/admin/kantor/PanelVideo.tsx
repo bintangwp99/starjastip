@@ -3,7 +3,21 @@ import { LEBAR_STORY, TINGGI_STORY } from '../../../components/StorySlide';
 import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
 import type { Produk, TugasKonten } from '../../../lib/types';
-import { durasiTotal, formatRekaman, H, putar, siapkanAset, W, type AsetVideo } from '../../../lib/videoPromo';
+import {
+  acakDari,
+  DAFTAR_GAYA_VIDEO,
+  durasiTotal,
+  formatRekaman,
+  gambarFrame,
+  H,
+  putar,
+  siapkanAset,
+  W,
+  type AsetVideo,
+} from '../../../lib/videoPromo';
+import type { GayaVideo } from '../../../lib/types';
+
+const NAMA_GAYA: Record<GayaVideo, string> = { navy: '🌃 Navy + kota Dubai', malam: '✨ Malam berbintang', gurun: '🏜️ Senja gurun', emas: '👑 Emas glamor' };
 
 const NAMA_ADEGAN: Record<string, string> = {
   pembuka: '🎬 Pembuka',
@@ -35,10 +49,36 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [progres, setProgres] = useState(0);
   const [maskot, setMaskot] = useState(true);
   const video = t.video ?? null;
+  // Variasi tampilan: gaya warna (otomatis = pilihan Raka) & angka acak untuk tata letak/transisi.
+  const [gayaPilih, setGayaPilih] = useState<GayaVideo | ''>('');
+  const [acak, setAcak] = useState(() => acakDari(video?.dibuat_pada ?? t.id));
+  const gaya: GayaVideo = gayaPilih || video?.gaya || DAFTAR_GAYA_VIDEO[acak % DAFTAR_GAYA_VIDEO.length];
   const total = video ? durasiTotal(video.adegan) : 0;
   const mp4 = (formatRekaman() ?? '').startsWith('video/mp4');
 
   useEffect(() => () => kendali.current?.berhenti(), []);
+
+  // Gambar diam (detik ke-1,6) sebagai pratinjau setiap kali tampilan diganti.
+  useEffect(() => {
+    if (!video || memutar || merekam) return;
+    let batal = false;
+    aset()
+      .then((a) => {
+        const c = canvasRef.current?.getContext('2d');
+        if (!batal && c) gambarFrame(c, video.adegan, a, 1.6);
+      })
+      .catch(() => undefined);
+    return () => {
+      batal = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video, gaya, acak, maskot, memutar, merekam]);
+
+  function gantiTampilan(ubah: () => void) {
+    kendali.current?.berhenti();
+    setMemutar(false);
+    ubah();
+  }
 
   async function mintaRaka() {
     setMenyusun(true);
@@ -69,6 +109,8 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
       tanggal: t.tanggal_tayang,
       domain: window.location.host,
       maskot,
+      gaya,
+      acak,
     };
   }
 
@@ -158,6 +200,25 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                   </li>
                 ))}
               </ol>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <label className="font-semibold">Gaya:</label>
+                <select
+                  className="input w-auto py-1"
+                  value={gayaPilih}
+                  onChange={(e) => gantiTampilan(() => setGayaPilih(e.target.value as GayaVideo | ''))}
+                  disabled={merekam}
+                >
+                  <option value="">Otomatis ({NAMA_GAYA[video.gaya ?? DAFTAR_GAYA_VIDEO[acak % DAFTAR_GAYA_VIDEO.length]]})</option>
+                  {DAFTAR_GAYA_VIDEO.map((g) => (
+                    <option key={g} value={g}>
+                      {NAMA_GAYA[g]}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn-halus" onClick={() => gantiTampilan(() => setAcak((n) => n + 1))} disabled={merekam}>
+                  🎲 Acak tata letak & transisi
+                </button>
+              </div>
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"

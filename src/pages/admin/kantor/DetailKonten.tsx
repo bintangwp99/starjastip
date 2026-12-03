@@ -3,10 +3,13 @@ import Modal from '../../../components/Modal';
 import StorySlide, { LEBAR_STORY, TINGGI_STORY } from '../../../components/StorySlide';
 import { LABEL_STATUS_KONTEN, PENGERJA } from '../../../config/kantorAi';
 import { useToast } from '../../../context/ToastContext';
-import type { Produk, TugasKonten } from '../../../lib/types';
+import type { GayaPoster, Produk, SlideDesain, TemaWarna, TugasKonten } from '../../../lib/types';
 import PanelVideo from './PanelVideo';
 
 const SKALA = 0.25; // pratinjau 270×480
+
+const URUTAN_TEMA: TemaWarna[] = ['navy', 'gurun', 'emas', 'malam', 'pistachio', 'krem'];
+const URUTAN_GAYA: GayaPoster[] = ['klasik', 'sorotan', 'majalah'];
 
 export const tglTayang = (t: string) =>
   new Date(`${t}T12:00:00+07:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -44,6 +47,19 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
   const kodeRef = t.desain?.kupon?.kode ?? t.kode_referal ?? null;
   const linkUrl = `${window.location.origin}${t.jadwal?.link_tujuan === 'katalog' ? '/katalog' : '/'}${kodeRef ? `?ref=${encodeURIComponent(kodeRef)}` : ''}`;
   const slides = t.desain?.slides ?? [];
+  const maskotOn = t.desain?.maskot !== false;
+
+  /** Ganti tampilan satu slide (tema warna, dan gaya untuk poster) lalu simpan. */
+  async function gantiTampilan(i: number) {
+    if (!t.desain) return;
+    const s = slides[i];
+    const tema = URUTAN_TEMA[(URUTAN_TEMA.indexOf(s.tema_warna) + 1) % URUTAN_TEMA.length];
+    // Poster: gaya ikut berganti setiap 2 tema agar kombinasinya beragam.
+    const gaya: GayaPoster | undefined =
+      s.tata_letak === 'poster' ? URUTAN_GAYA[(URUTAN_GAYA.indexOf(s.gaya ?? 'klasik') + 1) % URUTAN_GAYA.length] : s.gaya;
+    const baru: SlideDesain[] = slides.map((x, j) => (j === i ? { ...x, tema_warna: tema, gaya } : x));
+    await onUbah({ desain: { ...t.desain, slides: baru } });
+  }
   const pengerja = PENGERJA[t.status];
 
   const salin = async (teks: string, label: string) => {
@@ -160,13 +176,24 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
                       teksLink={t.jadwal?.teks_stiker_link ?? ''}
                       domain={window.location.host}
                       kupon={t.desain?.kupon ?? null}
+                      maskot={maskotOn}
                     />
                   </div>
                 </div>
-                <p className="mt-1 text-center text-xs text-gray-500">Slide {i + 1}</p>
+                <p className="mt-1 text-center text-xs text-gray-500">
+                  Slide {i + 1} · {s.tema_warna}
+                  {s.tata_letak === 'poster' ? ` · ${s.gaya ?? 'klasik'}` : ''}
+                </p>
+                <button className="btn-halus mx-auto mt-1 block text-xs" onClick={() => gantiTampilan(i)} disabled={sibuk}>
+                  🎲 Ganti tampilan
+                </button>
               </div>
             ))}
           </div>
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={maskotOn} onChange={(e) => t.desain && onUbah({ desain: { ...t.desain, maskot: e.target.checked } })} />
+            🧕 Tampilkan maskot <b>Kak Star</b> di desain
+          </label>
           <p className="mt-1 text-xs text-gray-500">Harga & foto diambil langsung dari data produk website, bukan dikarang AI.</p>
         </div>
       )}

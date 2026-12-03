@@ -83,6 +83,7 @@ interface Tugas {
   jadwal: Record<string, unknown> | null;
   kode_referal: string | null;
   jumlah_slide: number | null;
+  video?: Record<string, unknown> | null;
   pemeriksaan: Record<string, unknown> | null;
   catatan_revisi: string | null;
 }
@@ -784,36 +785,61 @@ Ketentuan: ${
 // 3) ARKA — Desainer: memilih tata letak tiap slide
 // ---------------------------------------------------------
 const TATA_LETAK = ['sampul', 'produk', 'daftar', 'hitung_mundur', 'ajakan', 'poster'];
+const TEMA_WARNA = ['navy', 'malam', 'emas', 'krem', 'gurun', 'pistachio'];
+const GAYA_POSTER = ['klasik', 'sorotan', 'majalah'];
+
+/** Angka acak stabil dari teks (agar pilihan cadangan tetap beragam antar konten). */
+const acakDari = (teks: string) => [...teks].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+
+/** Kombinasi tema+gaya poster yang sudah dipakai konten lain di tanggal yang sama. */
+async function tampilanTerpakai(t: Tugas) {
+  const { data } = await dbAi.from('tugas_konten').select('id,desain').eq('tanggal_tayang', t.tanggal_tayang).neq('id', t.id);
+  const pakai = new Set<string>();
+  for (const r of daftar<Record<string, any>>(data))
+    for (const s of daftar<Record<string, any>>(r.desain?.slides)) pakai.add(`${s.tema_warna}|${s.gaya ?? ''}`);
+  return pakai;
+}
 
 async function buatDesain(t: Tugas, produk: FaktaProduk[], tutup: Date | null, kupon: KodeAktif | null) {
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
   const n1 = jumlahSlide(t) === 1 || daftar(t.naskah?.slides).length === 1;
+  const terpakai = await tampilanTerpakai(t);
   const schema = obj({
     konsep: str('Penjelasan singkat konsep visual, 1-2 kalimat'),
     slides: arr(
       obj({
         tata_letak: { type: 'string', enum: TATA_LETAK },
-        tema_warna: { type: 'string', enum: ['navy', 'emas', 'krem'] },
+        tema_warna: { type: 'string', enum: TEMA_WARNA },
+        gaya: { type: 'string', enum: GAYA_POSTER, description: 'Hanya untuk tata_letak poster' },
         judul: str('Maks 40 karakter'),
         isi: str('Maks 120 karakter, boleh kosong'),
         badge: str('Label kecil maks 20 karakter, mis. "BEST SELLER", boleh kosong'),
-        produk_ids: arr({ type: 'integer' }, 'produk: 1 id; daftar: 2-3 id; lainnya: kosong'),
+        produk_ids: arr({ type: 'integer' }, 'produk: 1 id; daftar: 2-3 id; poster: 3-4 id; lainnya: kosong'),
         emoji: str('Satu emoji pendukung'),
       }),
     ),
   });
-  const isi = `Ubah naskah Sekar menjadi desain IG Story 1080x1920 untuk brand STARJASTIP (warna navy tua + emas, kesan Timur Tengah modern dan premium).
+  const isi = `Ubah naskah Sekar menjadi desain IG Story 1080x1920 untuk brand STARJASTIP (kesan Timur Tengah modern dan premium).
 
-Tata letak yang tersedia (website akan merender otomatis, harga & foto produk diambil dari database):
+Tata letak yang tersedia (website akan merender otomatis, harga & foto produk diambil dari database, maskot kartun "Kak Star" ikut tampil):
 - sampul: judul besar + badge, pembuka story
 - produk: 1 produk dengan foto besar & harga
 - daftar: 2-3 produk dengan harga
 - hitung_mundur: sisa hari sampai PO ditutup
 - ajakan: ajakan pesan lewat link (slide terakhir)${kupon ? ' + kotak kupon kode referal otomatis' : ''}
-- poster: SATU poster lengkap — headline, PO tutup, 3-4 foto produk + harga, keunggulan (tanpa ongkir, barang asli, QRIS), ${kupon ? 'kotak kupon kode referal, ' : ''}cara pesan & link. produk_ids diisi 3-4 id.
-${teksKupon(kupon)}
+- poster: SATU poster lengkap — headline, PO tutup, 3-4 foto produk + harga, keunggulan, ${kupon ? 'kotak kupon kode referal, ' : ''}cara pesan & link.
+
+Tema warna (pilih sesuai suasana produk/momen):
+- navy: navy + emas + siluet kota Dubai (elegan, default brand)
+- malam: langit malam berbintang (mewah, cocok coklat & parfum)
+- emas: latar emas + pola Arab (glamor, promo besar)
+- krem: putih-krem lembut (bersih, cocok kurma & makanan)
+- gurun: senja gurun oranye + bukit pasir (hangat, khas UAE)
+- pistachio: hijau pistachio (cocok coklat kunafa pistachio)
+Gaya poster: klasik (grid 4 produk), sorotan (1 produk jagoan foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu).
+${terpakai.size ? `Tampilan yang SUDAH dipakai konten lain di hari yang sama (JANGAN diulang): ${[...terpakai].join(', ')}.\n` : ''}${teksKupon(kupon)}
 ${n1 ? 'Konten ini 1 POSTER: buat TEPAT 1 slide dengan tata_letak "poster".\n' : ''}
-Aturan: jumlah slide sama dengan naskah. Variasikan tema_warna agar tidak monoton. Ringkas teks naskah agar muat (judul maks 40, isi maks 120 karakter) tanpa mengubah fakta. Jangan menulis harga di teks karena harga sudah ditampilkan otomatis oleh tata letak produk/daftar.
+Aturan: jumlah slide sama dengan naskah. Variasikan tema_warna antar slide agar tidak monoton. Ringkas teks naskah agar muat (judul maks 40, isi maks 120 karakter) tanpa mengubah fakta. Jangan menulis harga di teks karena harga sudah ditampilkan otomatis.
 
 Naskah Sekar:
 ${JSON.stringify(t.naskah)}
@@ -821,29 +847,44 @@ ${JSON.stringify(t.naskah)}
 Produk:
 ${teksProduk(terpilih)}${t.status === 'revisi' || t.catatan_revisi ? `\n\nCatatan revisi dari pemilik: ${t.catatan_revisi ?? '-'}` : ''}`;
   const hasil = await tanyaAi<{ konsep: string; slides: Record<string, unknown>[] }>(
-    `${konteksToko(tutup)}\n\nPeranmu: ARKA, Desainer Grafis. Kamu menyusun visual story yang rapi, mudah dibaca dari HP, dan konsisten dengan brand.`,
+    `${konteksToko(tutup)}\n\nPeranmu: ARKA, Desainer Grafis. Kamu menyusun visual story yang rapi, mudah dibaca dari HP, beragam, dan konsisten dengan brand.`,
     isi,
     schema,
     'medium',
   );
   // Rapikan hasil agar aman dirender.
   const idValid = new Set(terpilih.map((p) => p.id));
-  let slides = daftar<Record<string, unknown>>(hasil.slides).slice(0, 6).map((s) => ({
-    tata_letak: TATA_LETAK.includes(String(s.tata_letak)) ? String(s.tata_letak) : 'sampul',
-    tema_warna: ['navy', 'emas', 'krem'].includes(String(s.tema_warna)) ? s.tema_warna : 'navy',
-    judul: potong(s.judul, 60),
-    isi: potong(s.isi, 160),
-    badge: potong(s.badge, 24),
-    produk_ids: angka(s.produk_ids).filter((id) => idValid.has(id)).slice(0, 4),
-    emoji: potong(s.emoji, 8),
-  }));
+  const acak = acakDari(t.id);
+  let slides = daftar<Record<string, unknown>>(hasil.slides)
+    .slice(0, 6)
+    .map((s, i) => ({
+      tata_letak: TATA_LETAK.includes(String(s.tata_letak)) ? String(s.tata_letak) : 'sampul',
+      tema_warna: TEMA_WARNA.includes(String(s.tema_warna)) ? String(s.tema_warna) : TEMA_WARNA[(acak + i) % TEMA_WARNA.length],
+      gaya: GAYA_POSTER.includes(String(s.gaya)) ? String(s.gaya) : GAYA_POSTER[acak % GAYA_POSTER.length],
+      judul: potong(s.judul, 60),
+      isi: potong(s.isi, 160),
+      badge: potong(s.badge, 24),
+      produk_ids: angka(s.produk_ids).filter((id) => idValid.has(id)).slice(0, 4),
+      emoji: potong(s.emoji, 8),
+    }));
   if (n1) {
     // Poster tunggal: paksa 1 slide "poster" berisi produk pilihan Bima.
     const s = slides.find((x) => x.tata_letak === 'poster') ?? slides[0];
+    let tema = s?.tema_warna ?? TEMA_WARNA[acak % TEMA_WARNA.length];
+    let gaya = s?.gaya ?? GAYA_POSTER[acak % GAYA_POSTER.length];
+    // Hindari tampilan kembar dengan poster lain di hari yang sama (mis. 3 poster kode referal).
+    if (terpakai.has(`${tema}|${gaya}`)) {
+      const semua = TEMA_WARNA.flatMap((tw) => GAYA_POSTER.map((g) => [tw, g] as const));
+      const bebas = semua.filter(([tw, g]) => !terpakai.has(`${tw}|${g}`) && ![...terpakai].some((x) => x.startsWith(`${tw}|`)));
+      const calon = bebas.length ? bebas : semua.filter(([tw, g]) => !terpakai.has(`${tw}|${g}`));
+      const pilih = calon[acak % Math.max(1, calon.length)];
+      if (pilih) [tema, gaya] = pilih;
+    }
     slides = [
       {
         tata_letak: 'poster',
-        tema_warna: s?.tema_warna ?? 'navy',
+        tema_warna: tema,
+        gaya,
         judul: s?.judul || potong(daftar<Record<string, unknown>>(t.naskah?.slides)[0]?.judul, 60) || 'Oleh-Oleh Asli dari UAE',
         isi: s?.isi ?? '',
         badge: s?.badge ?? '',
@@ -1914,6 +1955,7 @@ Peranmu: PUTRI, Riset Tren. Kamu mencari peluang konten & jualan dari momen kale
 // ---------------------------------------------------------
 const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup'];
 const ANIMASI = ['zoom', 'geser', 'pop', 'ketik'];
+const GAYA_VIDEO = ['navy', 'malam', 'gurun', 'emas'];
 
 async function buatVideo(db: Db, id: string, arahan: string) {
   const { data, error } = await db.from('tugas_konten').select('*').eq('id', id).maybeSingle();
@@ -1927,6 +1969,7 @@ async function buatVideo(db: Db, id: string, arahan: string) {
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
   const schema = obj({
     konsep: str('Konsep video 1 kalimat'),
+    gaya: { type: 'string', enum: GAYA_VIDEO, description: 'Gaya warna video' },
     adegan: arr(
       obj({
         jenis: { type: 'string', enum: JENIS_ADEGAN },
@@ -1951,6 +1994,7 @@ Jenis adegan yang bisa dianimasikan website:
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
 - penutup: ajakan pesan + link (adegan TERAKHIR)
 Video dibawakan maskot kartun "Kak Star" (perempuan berhijab emas): di adegan pembuka ia melambai dan berkata sesuatu lewat balon kata (isi kolom ucapan, ramah & singkat, mis. "Halo Kak! Coklat Dubai viral sudah bisa PO 🍫").
+Gaya warna video (pilih yang cocok dengan produk/momen${t.video && (t.video as Record<string, unknown>).gaya ? `, dan BERBEDA dari video sebelumnya yang bergaya ${(t.video as Record<string, unknown>).gaya}` : ''}): navy (navy + siluet kota Dubai), malam (langit malam berbintang, mewah), gurun (senja gurun oranye, hangat khas UAE), emas (latar emas glamor, promo besar).
 Animasi: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka).
 Jangan menulis harga di teks (harga tampil otomatis). Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
 
@@ -1959,7 +2003,7 @@ Desain Arka: ${JSON.stringify(slides.map((s, i) => ({ ke: i + 1, tata_letak: s.t
 Produk:
 ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
 
-  const hasil = await tanyaAi<{ konsep: string; adegan: Record<string, unknown>[] }>(
+  const hasil = await tanyaAi<{ konsep: string; gaya: string; adegan: Record<string, unknown>[] }>(
     `${konteksToko(tutup)}\n\nPeranmu: RAKA, Animator Video. Kamu membuat video promosi pendek yang dinamis, rapi, dan tetap jujur sesuai data.`,
     isi,
     schema,
@@ -1995,7 +2039,9 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
   const penutup = adegan.find((a) => a.jenis === 'penutup') ?? {
     jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '',
   };
-  const video = { konsep: potong(hasil.konsep, 300), adegan: [...tanpaPenutup, penutup].slice(0, 10), kupon: kupon ?? null, dibuat_pada: new Date().toISOString() };
+  const dibuat = new Date().toISOString();
+  const gaya = GAYA_VIDEO.includes(String(hasil.gaya)) ? String(hasil.gaya) : GAYA_VIDEO[acakDari(dibuat) % GAYA_VIDEO.length];
+  const video = { konsep: potong(hasil.konsep, 300), gaya, adegan: [...tanpaPenutup, penutup].slice(0, 10), kupon: kupon ?? null, dibuat_pada: dibuat };
 
   const { data: baru, error: e2 } = await db.from('tugas_konten').update({ video }).eq('id', id).select('*').maybeSingle();
   if (e2) throw new Error(`Gagal menyimpan skenario video: ${e2.message}`);

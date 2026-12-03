@@ -136,11 +136,17 @@ export interface RingkasanPesanan {
 
 // ---------- Kantor AI ----------
 export type TataLetakSlide = 'sampul' | 'produk' | 'daftar' | 'hitung_mundur' | 'ajakan' | 'poster';
-export type TemaWarna = 'navy' | 'emas' | 'krem';
+export type TemaWarna = 'navy' | 'malam' | 'emas' | 'krem' | 'gurun' | 'pistachio';
+/** Gaya tata letak poster 1 slide. */
+export type GayaPoster = 'klasik' | 'sorotan' | 'majalah';
+/** Gaya warna video promosi (Raka). */
+export type GayaVideo = 'navy' | 'malam' | 'gurun' | 'emas';
 
 export interface SlideDesain {
   tata_letak: TataLetakSlide;
   tema_warna: TemaWarna;
+  /** Untuk tata letak poster. */
+  gaya?: GayaPoster;
   judul: string;
   isi: string;
   badge: string;
@@ -174,6 +180,8 @@ export interface VideoKonten {
   dibuat_pada: string;
   /** Tampilkan maskot kartun (default ya). */
   maskot?: boolean;
+  /** Gaya warna pilihan Raka. */
+  gaya?: GayaVideo;
 }
 
 export interface TugasKonten {
@@ -186,7 +194,7 @@ export interface TugasKonten {
   brief: string | null;
   status: string;
   naskah: { hook: string; slides: { judul: string; isi: string }[]; caption: string; hashtag: string[] } | null;
-  desain: { konsep: string; slides: SlideDesain[]; kupon?: KuponStory | null } | null;
+  desain: { konsep: string; slides: SlideDesain[]; kupon?: KuponStory | null; maskot?: boolean } | null;
   /** Kode referal yang dipromosikan konten ini (opsional). */
   kode_referal?: string | null;
   /** 1 = satu poster lengkap; 3-5 = story bersambung. */
