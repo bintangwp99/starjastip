@@ -32,3 +32,12 @@ insert into public.produk (kategori, nama, deskripsi, harga_aed, berat_kg, stok,
 select 'Coklat', 'Galaxy Minis Smooth Milk (isi 17) 212,5 g',
        'Galaxy mini batangan dibungkus satuan, 17 pcs dalam satu kantong — pas untuk dibagi.', 24.95, 0.25, 99, null
 where not exists (select 1 from public.produk where nama = 'Galaxy Minis Smooth Milk (isi 17) 212,5 g');
+
+-- 4) Foto ilustrasi (buatan AI, tanpa merek) untuk produk tanpa foto
+update public.produk set gambar_url = '/produk/ilustrasi-kurma-medjool.webp' where nama = 'Kurma Medjool Premium 1 kg';
+update public.produk set gambar_url = '/produk/ilustrasi-kurma-almond.webp' where nama = 'Kurma Isi Kacang Almond 400 g';
+update public.produk set gambar_url = '/produk/ilustrasi-minyak-oud.webp' where nama = 'Minyak Oud Roll-on 6 ml';
+update public.produk set gambar_url = '/produk/ilustrasi-bakhoor.webp' where nama = 'Bakhoor (Dupa Arab) + Tempat Bakar';
+update public.produk set deskripsi = deskripsi || ' (Foto ilustrasi — kemasan asli bisa berbeda.)'
+where nama in ('Kurma Medjool Premium 1 kg', 'Kurma Isi Kacang Almond 400 g', 'Minyak Oud Roll-on 6 ml', 'Bakhoor (Dupa Arab) + Tempat Bakar')
+  and deskripsi not like '%Foto ilustrasi%';
