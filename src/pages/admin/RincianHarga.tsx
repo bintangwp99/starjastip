@@ -88,6 +88,16 @@ export default function RincianHarga() {
   // Batas AED di mana biaya % mulai lebih besar dari biaya minimum
   const ambangAed = pDb.FEE_JASTIP_MINIMUM / ((pDb.FEE_JASTIP_PERSEN / 100) * pDb.KURS_AED_KE_IDR);
 
+  // Kode referal paling "mahal" bagi toko (diskon + komisi terbesar) → untuk cek terburuk.
+  const kodeTerberat = kodeList
+    .filter((k) => k.aktif)
+    .sort((a, b) => Number(b.diskon_persen) + Number(b.komisi_persen) - (Number(a.diskon_persen) + Number(a.komisi_persen)))[0];
+  const untungDenganKode = (jual: number, modal: number) => {
+    if (!kodeTerberat) return null;
+    const dsk = hitungDiskonReferal(jual, Number(kodeTerberat.diskon_persen), pDb);
+    const kms = Math.round(((jual - dsk) * Number(kodeTerberat.komisi_persen)) / 100);
+    return jual - modal - dsk - kms;
+  };
   const tampil = produk.filter((p) => (!hanyaAktif || p.aktif) && p.nama.toLowerCase().includes(cari.toLowerCase()));
 
   if (memuat) return <Spinner />;
@@ -275,6 +285,7 @@ export default function RincianHarga() {
                 <th className="py-2 text-right">Pembulatan</th>
                 <th className="py-2 text-right">Harga jual</th>
                 <th className="py-2 text-right">Untung / item</th>
+                {kodeTerberat && <th className="py-2 text-right">Untung jika pakai kode {kodeTerberat.kode}</th>}
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -310,6 +321,14 @@ export default function RincianHarga() {
                       {formatRupiah(Math.round(x.untung))}{' '}
                       <span className="text-xs text-gray-500">({Math.round((x.untung / x.modal) * 100)}%)</span>
                     </td>
+                    {kodeTerberat && (() => {
+                      const u = untungDenganKode(x.jual, x.modal) ?? 0;
+                      return (
+                        <td className={`py-2 text-right ${u > 0 ? 'text-green-700' : 'font-bold text-red-600'}`}>
+                          {formatRupiah(Math.round(u))} {u <= 0 && '⚠️ RUGI'}
+                        </td>
+                      );
+                    })()}
                   </tr>
                 );
               })}
@@ -317,7 +336,7 @@ export default function RincianHarga() {
           </table>
         </div>
         <p className="mt-3 text-xs text-gray-500">
-          &quot;min&quot; = barang murah yang kena biaya jastip minimum, jadi persentase untungnya lebih besar. Untung belum dikurangi
+          &quot;min&quot; = barang murah yang kena biaya jastip minimum, jadi persentase untungnya lebih besar. Kolom terakhir = untung per item jika pembeli memakai kode referal dengan diskon + komisi terbesar (kasus terburuk). Untung belum dikurangi
           diskon & komisi referal (lihat kalkulator di atas).
         </p>
       </section>

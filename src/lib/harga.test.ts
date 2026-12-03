@@ -10,32 +10,32 @@ import {
   hitungTotalBerat,
 } from './harga';
 
-describe('hitungHarga (fee 27%, min Rp35.000)', () => {
-  it('Kurma Medjool 45 AED → Rp287.000', () => {
-    // modal 225.379,80; fee 27% = 60.852,55 → 286.232,35 → 287.000
+describe('hitungHarga (fee 30%, min Rp40.000)', () => {
+  it('Kurma Medjool 45 AED → Rp293.000', () => {
+    // modal 225.379,80; fee 30% = 67.613,94 → 292.993,74 → 293.000
     const r = hitungHarga(45);
     expect(r.hargaModalIdr).toBeCloseTo(225379.8, 2);
-    expect(r.feeJastip).toBe(60853);
-    expect(r.hargaJual).toBe(287000);
+    expect(r.feeJastip).toBe(67614);
+    expect(r.hargaJual).toBe(293000);
   });
 
-  it('memakai fee minimum Rp35.000 untuk barang murah', () => {
-    // 10 AED → modal 50.084,40; 27% = 13.522,79 < 35.000 → 85.084,40 → 86.000
+  it('memakai fee minimum Rp40.000 untuk barang murah', () => {
+    // 10 AED → modal 50.084,40; 30% = 15.025,32 < 40.000 → 90.084,40 → 91.000
     const r = hitungHarga(10);
-    expect(r.feeJastip).toBe(35000);
-    expect(r.hargaJual).toBe(86000);
+    expect(r.feeJastip).toBe(40000);
+    expect(r.hargaJual).toBe(91000);
   });
 
   it('fee persen dipakai jika di atas minimum', () => {
-    // 120 AED → modal 601.012,80; fee 162.273,46 → 763.286,26 → 764.000
-    expect(hitungHargaJual(120)).toBe(764000);
+    // 120 AED → modal 601.012,80; fee 180.303,84 → 781.316,64 → 782.000
+    expect(hitungHargaJual(120)).toBe(782000);
   });
 
-  it('batas pergantian fee minimum (modal ≈ Rp129.630)', () => {
-    // 25 AED → modal 125.211,00; 27% = 33.806,97 < 35.000 → 160.211,00 → 161.000
-    expect(hitungHargaJual(25)).toBe(161000);
-    // 26 AED → modal 130.219,44; 27% = 35.159,25 → 165.378,69 → 166.000
-    expect(hitungHargaJual(26)).toBe(166000);
+  it('batas pergantian fee minimum (modal ≈ Rp133.333)', () => {
+    // 26 AED → modal 130.219,44; 30% = 39.065,83 < 40.000 → 170.219,44 → 171.000
+    expect(hitungHargaJual(26)).toBe(171000);
+    // 27 AED → modal 135.227,88; 30% = 40.568,36 → 175.796,24 → 176.000
+    expect(hitungHargaJual(27)).toBe(176000);
   });
 
   it('rumus tetap sama dengan pengaturan lama (15%, min 25.000)', () => {
@@ -69,14 +69,14 @@ describe('hitungTotal', () => {
       { harga_aed: 45, qty: 2 },
       { harga_aed: 10, qty: 3 },
     ]);
-    expect(t.subtotal).toBe(287000 * 2 + 86000 * 3);
+    expect(t.subtotal).toBe(293000 * 2 + 91000 * 3);
     expect(t.total).toBe(t.subtotal + PRICING.BIAYA_ADMIN_PESANAN);
   });
 
   it('biaya admin ditambahkan sekali per pesanan', () => {
     const p = { ...PRICING, BIAYA_ADMIN_PESANAN: 5000 };
     const t = hitungTotal([{ harga_aed: 45, qty: 1 }], p);
-    expect(t.total).toBe(292000);
+    expect(t.total).toBe(298000);
   });
 
   it('keranjang kosong = 0', () => {

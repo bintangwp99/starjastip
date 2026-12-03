@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Modal from '../../components/Modal';
 import { KotakError, Spinner } from '../../components/Umum';
+import { MAKS_DISKON_PLUS_KOMISI } from '../../config/pricing';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { formatRupiah } from '../../lib/harga';
@@ -104,6 +105,8 @@ export default function Referal() {
     if (!/^[A-Z0-9]{3,20}$/.test(kode)) return setErrorForm('Kode 3–20 huruf/angka tanpa spasi');
     if (!f.nama_pemilik.trim()) return setErrorForm('Nama pemilik wajib diisi');
     if (!(diskon >= 0 && diskon <= 50) || !(komisi >= 0 && komisi <= 50)) return setErrorForm('Persen diskon & komisi harus 0–50');
+    if (diskon + komisi > MAKS_DISKON_PLUS_KOMISI)
+      return setErrorForm(`Diskon + komisi maksimal ${MAKS_DISKON_PLUS_KOMISI}% agar toko tidak rugi (sekarang ${diskon + komisi}%)`);
     setMenyimpan(true);
     const data = {
       kode,
