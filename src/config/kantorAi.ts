@@ -12,7 +12,7 @@ export const KARYAWAN_AI = [
   { nama: 'Nadia', peran: 'Customer Service', ikon: '💬', tugas: 'Menyiapkan draf balasan chat pembeli' },
   { nama: 'Dimas', peran: 'Analis', ikon: '📊', tugas: 'Laporan penjualan & saran mingguan' },
   { nama: 'Putri', peran: 'Riset Tren', ikon: '🔎', tugas: 'Momen kalender & ide konten' },
-  { nama: 'Rani', peran: 'Admin Pesanan', ikon: '📦', tugas: 'Pengingat bayar & kabar status (tanpa AI)' },
+  { nama: 'Rani', peran: 'Admin Pesanan', ikon: '📦', tugas: 'Cek bukti bayar, chat pembeli & ubah status ke Sudah dibayar' },
 ] as const;
 
 /** Status tugas → karyawan yang sedang/akan mengerjakan. */

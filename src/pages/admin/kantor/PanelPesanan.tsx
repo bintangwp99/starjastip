@@ -79,8 +79,12 @@ export default function PanelPesanan() {
         <div className="min-w-[200px] flex-1">
           <h2 className="text-lg font-bold">📦 Tugas Rani hari ini</h2>
           <p className="text-xs text-gray-500">
-            Pengingat bayar (3 jam → 24 jam → 48 jam), kabar barang dibelikan/dikirim, dan minta ulasan. Rani bekerja tanpa AI (tidak
-            memakai kuota) — Anda yang menekan kirim di WhatsApp.
+            Pengingat bayar (3 jam → 24 jam → 48 jam), kabar barang dibelikan/dikirim, dan minta ulasan — Anda yang menekan kirim di
+            WhatsApp.
+          </p>
+          <p className="mt-1 text-xs text-gray-500">
+            <b>Wewenang Rani:</b> memeriksa bukti bayar dari WhatsApp, membalas pembeli, dan mengubah status <b>hanya</b> dari “Menunggu
+            pembayaran” ke “Sudah dibayar”. Status selanjutnya (Dibelikan, Dikirim, Selesai, Dibatalkan) diubah oleh kasir/admin.
           </p>
         </div>
         <button className="btn-halus" onClick={muat}>
