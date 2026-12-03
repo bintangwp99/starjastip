@@ -185,7 +185,7 @@ Tanda tangan `X-Hub-Signature-256` diverifikasi dengan `WA_APP_SECRET`, jadi ora
 
 Dipakai jika verifikasi Meta belum bisa. Kotak Masuk WA di Kantor AI tetap sama; bedanya pesan dikirim/diterima oleh program di komputer Anda yang masuk sebagai **perangkat tertaut** (seperti WhatsApp Web). Aplikasi WA Business di HP tetap bisa dipakai.
 
-> ⚠️ **Risiko:** whatsapp-web.js bukan API resmi dan melanggar ketentuan WhatsApp. Nomor bisa **diblokir permanen**. Sebaiknya pakai nomor cadangan. Bot ini dibatasi agar menyerupai admin manusia: tidak pernah memulai chat / broadcast, hanya membalas pembeli yang chat dalam 24 jam terakhir, setiap balasan lewat klik "Kirim" Anda, ada status "mengetik", jeda acak, dan batas pesan per jam. Jangan memakai bot untuk kirim massal.
+> ⚠️ **Risiko:** whatsapp-web.js bukan API resmi dan melanggar ketentuan WhatsApp. Nomor bisa **diblokir permanen**. Sebaiknya pakai nomor cadangan. Bot ini dibatasi agar menyerupai admin manusia: tidak pernah memulai chat / broadcast, hanya membalas pembeli yang chat dalam 24 jam terakhir, setiap balasan lewat klik "Kirim" Anda (kecuali mode balas otomatis dinyalakan), ada status "mengetik", jeda acak, dan batas pesan per jam. Jangan memakai bot untuk kirim massal.
 
 ### Setup
 1. SQL Editor → jalankan `supabase/wa-inbox.sql`, lalu `supabase/wa-bot.sql`.
@@ -199,6 +199,9 @@ Dipakai jika verifikasi Meta belum bisa. Kotak Masuk WA di Kantor AI tetap sama;
    Isi `wa-bot/.env`: `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API → *service_role / secret key*). Kunci ini **hanya** untuk bot di komputer Anda — jangan taruh di website, jangan dibagikan.
 4. `npm start` → QR muncul di terminal **dan** di Kantor AI → Kotak Masuk WA. Di HP: WhatsApp Business → Setelan → **Perangkat tertaut** → **Tautkan perangkat** → scan.
 5. Biarkan jendela terminal terbuka. Selama bot mati, chat pembeli tetap masuk ke HP, tetapi tidak tercatat di Kotak Masuk; balasan dari Kantor AI menunggu di antrean sampai bot menyala.
+
+### 🤖 Nadia balas otomatis (opsional)
+Kantor AI → Kotak Masuk WA → tombol **🤖 Nadia balas otomatis: ON/OFF**. Saat ON, ±20 detik setelah pembeli berhenti mengetik (`TUNDA_OTOMATIS_DETIK` di `.env` bot), Nadia menyusun balasan dari data website lalu langsung mengirimnya. Tetap jadi **draf** untuk dicek admin bila: keluhan, AI menandai "perlu admin", harga tidak cocok dengan data website, kode pesanan tidak ditemukan, atau pembeli mengirim gambar/suara/file. Butuh `supabase/wa-bot.sql` versi terbaru (jalankan ulang), Edge Function `kantor-ai` versi terbaru, dan bot versi terbaru (VPS: `sudo bash pasang.sh`). Semakin banyak balasan otomatis, semakin besar risiko nomor diblokir.
 
 Sesi login tersimpan di `wa-bot/.wwebjs_auth/` (akses penuh ke WhatsApp Anda — sudah di `.gitignore`, jangan dibagikan). Untuk memutus bot: HP → Perangkat tertaut → keluarkan perangkat, lalu hapus folder itu.
 

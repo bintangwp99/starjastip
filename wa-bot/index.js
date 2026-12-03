@@ -4,7 +4,8 @@
 // ⚠️ whatsapp-web.js bukan API resmi WhatsApp. Pemakaian otomatis dapat membuat
 //    nomor diblokir. Bot ini sengaja dibatasi agar seperti admin manusia:
 //    - TIDAK pernah memulai chat / broadcast; hanya membalas pembeli yang chat duluan
-//    - setiap balasan dikirim karena admin menekan "Kirim" di Kantor AI
+//    - balasan dikirim karena admin menekan "Kirim" di Kantor AI, ATAU oleh Nadia jika
+//      mode "balas otomatis" dinyalakan (hanya chat teks yang aman; sisanya tetap menunggu admin)
 //    - jeda acak + status "mengetik", batas pesan per jam
 //
 // Fungsi:
@@ -34,6 +35,8 @@ if (!URL_DB || !KUNCI) {
 const JENDELA_MS = Number(process.env.JENDELA_JAM || 24) * 3600_000;
 const JEDA_MS = Math.max(3, Number(process.env.JEDA_DETIK || 5)) * 1000;
 const MAKS_PER_JAM = Math.max(1, Number(process.env.MAKS_PER_JAM || 40));
+// Mode balas otomatis: tunggu pembeli selesai mengetik (beberapa pesan beruntun) sebelum Nadia membalas.
+const TUNDA_OTOMATIS_MS = Math.max(5, Number(process.env.TUNDA_OTOMATIS_DETIK || 20)) * 1000;
 
 const db = createClient(URL_DB, KUNCI, { auth: { persistSession: false } });
 const log = (...a) => console.log(new Date().toLocaleTimeString('id-ID'), ...a);
@@ -181,10 +184,39 @@ client.on('message', async (msg) => {
       })
       .eq('id', p.id);
     log(`📩 ${nama || nomor}: ${isi.slice(0, 60)}`);
+    jadwalkanBalasOtomatis(p.id);
   } catch (e) {
     log('⚠️ Gagal mencatat pesan masuk:', e.message);
   }
 });
+
+// ---------------------------------------------------------
+// Nadia balas otomatis (jika dinyalakan di Kantor AI)
+// ---------------------------------------------------------
+const timerOtomatis = new Map(); // percakapan_id → timer
+function jadwalkanBalasOtomatis(percakapanId) {
+  clearTimeout(timerOtomatis.get(percakapanId));
+  timerOtomatis.set(
+    percakapanId,
+    setTimeout(() => {
+      timerOtomatis.delete(percakapanId);
+      balasOtomatis(percakapanId).catch((e) => log('⚠️ Balas otomatis gagal:', e.message));
+    }, TUNDA_OTOMATIS_MS),
+  );
+}
+async function balasOtomatis(percakapanId) {
+  const { data: setel } = await db.from('status_wa_bot').select('balas_otomatis').eq('id', 1).maybeSingle();
+  if (!setel?.balas_otomatis) return;
+  const res = await fetch(`${URL_DB}/functions/v1/kantor-ai`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${KUNCI}`, apikey: KUNCI, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ aksi: 'wa_otomatis', percakapan_id: percakapanId }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  const hasil = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(hasil.error || `HTTP ${res.status}`);
+  log(hasil.dikirim ? '🤖 Nadia membalas otomatis (masuk antrean)' : `🤖 Nadia tidak membalas otomatis: ${hasil.alasan}`);
+}
 
 // Pesan yang Anda kirim dari HP (atau WhatsApp Web lain)
 client.on('message_create', async (msg) => {
@@ -237,12 +269,7 @@ async function prosesAntrean() {
   if (sibuk || statusSekarang !== 'terhubung') return;
   sibuk = true;
   try {
-    const { data: antre } = await db
-      .from('pesan_wa')
-      .select('id,percakapan_id,isi')
-      .eq('status', 'antri')
-      .order('dibuat_pada')
-      .limit(5);
+    const { data: antre } = await db.from('pesan_wa').select('id,percakapan_id,isi').eq('status', 'antri').order('dibuat_pada').limit(5);
     for (const m of antre ?? []) {
       // Klaim pesan (cegah terkirim dua kali)
       const { data: klaim } = await db.from('pesan_wa').update({ status: 'mengirim' }).eq('id', m.id).eq('status', 'antri').select('id');

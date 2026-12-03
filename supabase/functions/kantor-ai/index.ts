@@ -16,7 +16,7 @@
 //   { aksi: 'balas_chat', pesan, kode_pesanan?, situs? }
 //   { aksi: 'laporan', dari: 'YYYY-MM-DD', sampai: 'YYYY-MM-DD' }
 //   { aksi: 'riset', catatan?: string }
-//   { aksi: 'wa_draf', percakapan_id, situs? } · { aksi: 'wa_kirim', percakapan_id, isi }
+//   { aksi: 'wa_draf', percakapan_id, situs? } · { aksi: 'wa_kirim', percakapan_id, isi } · { aksi: 'wa_otomatis', percakapan_id } (khusus bot, kunci rahasia)
 //   { aksi: 'status_model' } · { aksi: 'reset_model' }
 //
 // Secrets (Supabase → Edge Functions → Secrets):
@@ -969,6 +969,62 @@ async function kirimWa(db: Db, percakapanId: string, isi: string) {
   return pesan;
 }
 
+/**
+ * Mode "Nadia balas otomatis" (dipicu bot wa-bot setelah pembeli selesai mengetik).
+ * Dikirim langsung HANYA jika aman: pesan teks biasa, bukan keluhan, harga cocok dengan data
+ * website, dan AI tidak menandai "perlu admin". Selain itu draf ditinggal untuk dicek admin.
+ */
+async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
+  const { data: setel } = await db.from('status_wa_bot').select('balas_otomatis').eq('id', 1).maybeSingle();
+  if (!setel?.balas_otomatis) return { dikirim: false, alasan: 'Mode balas otomatis mati' };
+
+  const pesanTerakhir = async () =>
+    (
+      await db
+        .from('pesan_wa')
+        .select('arah,tipe,wa_message_id')
+        .eq('percakapan_id', percakapanId)
+        .order('dibuat_pada', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    ).data as { arah: string; tipe: string | null; wa_message_id: string | null } | null;
+  const akhir = await pesanTerakhir();
+  if (!akhir || akhir.arah !== 'masuk') return { dikirim: false, alasan: 'Chat sudah dibalas' };
+
+  const pc = await drafWa(db, percakapanId, situs);
+  const { data: info } = await db.from('percakapan_wa').select('nama').eq('id', percakapanId).maybeSingle();
+  const siapa = (info?.nama as string) || 'pembeli';
+  const tinggalkan = async (alasan: string) => {
+    await db
+      .from('log_kantor_ai')
+      .insert({ karyawan: 'Nadia', pesan: `Chat WA dari ${siapa} tidak dibalas otomatis (${alasan}) — draf menunggu dicek admin` });
+    return { dikirim: false, alasan };
+  };
+  if (akhir.tipe && akhir.tipe !== 'chat') return tinggalkan('pembeli mengirim gambar/suara/file');
+  if (pc.draf_perlu_admin) return tinggalkan(pc.draf_catatan || 'perlu dicek admin');
+  if (!pc.draf) return tinggalkan('draf kosong');
+
+  // Selama AI menyusun, mungkin pembeli chat lagi atau admin sudah membalas dari HP → jangan kirim draf basi.
+  const kini = await pesanTerakhir();
+  if (!kini || kini.arah !== 'masuk' || kini.wa_message_id !== pc.draf_untuk)
+    return { dikirim: false, alasan: 'Ada pesan baru, draf dilewati' };
+
+  await kirimWa(db, percakapanId, pc.draf as string);
+  await db.from('log_kantor_ai').insert({ karyawan: 'Nadia', pesan: `Membalas otomatis chat WA dari ${siapa}` });
+  return { dikirim: true };
+}
+
+/** Bot wa-bot memanggil fungsi ini dengan service role / secret key Supabase. */
+async function kunciBot(token: string) {
+  if (!token) return false;
+  if (token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) return true;
+  if (!token.startsWith('sb_secret_')) return false;
+  // Kunci rahasia format baru: buktikan dengan membaca tabel yang dikunci RLS (hanya kunci rahasia yang lolos).
+  const uji = createClient(Deno.env.get('SUPABASE_URL')!, token, { auth: { persistSession: false } });
+  const { data, error } = await uji.from('status_wa_bot').select('id').eq('id', 1);
+  return !error && (data?.length ?? 0) === 1;
+}
+
 // ---------------------------------------------------------
 // 7) DIMAS — Analis: laporan penjualan
 // Semua ANGKA dihitung di sini dari database; AI hanya menafsirkan.
@@ -1378,8 +1434,30 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
 
-  // Hanya admin yang sudah verifikasi Google Authenticator.
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+
+  // Bot WhatsApp (VPS) → hanya boleh aksi balas otomatis.
+  if (await kunciBot(token)) {
+    let b: Record<string, unknown>;
+    try {
+      b = await req.json();
+    } catch {
+      return json(400, { error: 'Data tidak valid' });
+    }
+    if (b.aksi !== 'wa_otomatis' || typeof b.percakapan_id !== 'string') return json(403, { error: 'Aksi tidak diizinkan untuk bot' });
+    dbAi = db;
+    try {
+      return json(200, {
+        ok: true,
+        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? 'https://starjastip.pages.dev')),
+      });
+    } catch (e) {
+      console.error(e);
+      return json(500, { error: (e as Error).message });
+    }
+  }
+
+  // Hanya admin yang sudah verifikasi Google Authenticator.
   const { data: u, error: errUser } = await db.auth.getUser(token);
   if (errUser || !u.user) return json(401, { error: 'Sesi tidak valid, silakan login ulang' });
   if (isiJwt(token).aal !== 'aal2') return json(403, { error: 'Wajib verifikasi Google Authenticator' });

@@ -34,11 +34,14 @@ interface StatusBot {
   nomor: string | null;
   catatan: string | null;
   diperbarui_pada: string;
+  balas_otomatis?: boolean;
 }
 
 /** Status bot whatsapp-web.js (jika dipakai): terhubung / perlu scan QR / mati. */
 function StatusBotWa() {
+  const toast = useToast();
   const [st, setSt] = useState<StatusBot | null>(null);
+  const [mengubah, setMengubah] = useState(false);
   useEffect(() => {
     let aktif = true;
     const muat = async () => {
@@ -53,6 +56,22 @@ function StatusBotWa() {
     };
   }, []);
   if (!st) return null; // tabel/bot belum dipakai (jalur resmi)
+  const otomatis = st.balas_otomatis === true;
+  async function ubahOtomatis() {
+    if (!st) return;
+    setMengubah(true);
+    const { error } = await supabase.from('status_wa_bot').update({ balas_otomatis: !otomatis }).eq('id', 1);
+    setMengubah(false);
+    if (error) {
+      toast(
+        error.message.includes('balas_otomatis') ? 'Jalankan ulang supabase/wa-bot.sql di SQL Editor dulu.' : pesanError(error),
+        'error',
+      );
+      return;
+    }
+    setSt({ ...st, balas_otomatis: !otomatis });
+    toast(!otomatis ? 'Nadia sekarang membalas chat WA otomatis' : 'Balas otomatis dimatikan — Nadia hanya menyiapkan draf');
+  }
   const hidup = Date.now() - new Date(st.diperbarui_pada).getTime() < 90_000;
   const status = !hidup ? 'mati' : st.status;
   const gaya: Record<string, string> = {
@@ -80,6 +99,24 @@ function StatusBotWa() {
         </p>
       </div>
       {status === 'qr' && st.qr && <img src={st.qr} alt="QR WhatsApp" className="h-40 w-40 rounded-lg bg-white p-1" />}
+      {'balas_otomatis' in st && (
+        <div className="w-full border-t border-black/10 pt-3">
+          <button
+            type="button"
+            onClick={ubahOtomatis}
+            disabled={mengubah}
+            className={`${otomatis ? 'btn-utama' : 'btn-garis'} text-sm`}
+            aria-pressed={otomatis}
+          >
+            🤖 Nadia balas otomatis: {otomatis ? 'ON' : 'OFF'}
+          </button>
+          <p className="mt-2 text-xs opacity-80">
+            {otomatis
+              ? 'Nadia langsung membalas chat teks ±20 detik setelah pembeli selesai mengetik. Keluhan, gambar/suara, kode pesanan tidak ditemukan, atau harga yang tidak cocok tetap jadi draf untuk Anda cek.'
+              : 'Nadia hanya menyiapkan draf; balasan terkirim setelah Anda klik Kirim.'}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

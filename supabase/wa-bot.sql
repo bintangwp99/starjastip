@@ -32,3 +32,9 @@ create policy "admin lihat status wa bot" on public.status_wa_bot
   for select to authenticated using (public.admin_terverifikasi());
 
 create index if not exists pesan_wa_antri_idx on public.pesan_wa (status) where status = 'antri';
+
+-- Mode "Nadia balas otomatis": tombol ON/OFF di Kantor AI → Kotak Masuk WA.
+alter table public.status_wa_bot add column if not exists balas_otomatis boolean not null default false;
+drop policy if exists "admin ubah status wa bot" on public.status_wa_bot;
+create policy "admin ubah status wa bot" on public.status_wa_bot
+  for update to authenticated using (public.admin_terverifikasi()) with check (public.admin_terverifikasi());
