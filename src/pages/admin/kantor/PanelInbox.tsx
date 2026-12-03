@@ -4,6 +4,7 @@ import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
 import { pesanError, supabase } from '../../../lib/supabase';
 import type { PercakapanWa, PesanWa } from '../../../lib/types';
+import GambarWa from '../../../components/GambarWa';
 import { formatTanggal, linkWa } from '../../../lib/util';
 
 const JENDELA = 24 * 3600_000;
@@ -36,6 +37,7 @@ interface StatusBot {
   catatan: string | null;
   diperbarui_pada: string;
   balas_otomatis?: boolean;
+  cek_bayar_otomatis?: boolean;
 }
 
 /** Status bot whatsapp-web.js (jika dipakai): terhubung / perlu scan QR / mati. */
@@ -78,6 +80,19 @@ function StatusBotWa({ onOtomatis }: { onOtomatis: (aktif: boolean) => void }) {
     onOtomatis(!otomatis);
     toast(!otomatis ? 'Nadia sekarang membalas chat WA otomatis' : 'Balas otomatis dimatikan — Nadia hanya menyiapkan draf');
   }
+  const cekBayar = st.cek_bayar_otomatis !== false;
+  async function ubahCekBayar() {
+    if (!st) return;
+    setMengubah(true);
+    const { error } = await supabase.from('status_wa_bot').update({ cek_bayar_otomatis: !cekBayar }).eq('id', 1);
+    setMengubah(false);
+    if (error) {
+      toast(error.message.includes('cek_bayar') ? 'Jalankan supabase/bukti-bayar.sql di SQL Editor dulu.' : pesanError(error), 'error');
+      return;
+    }
+    setSt({ ...st, cek_bayar_otomatis: !cekBayar });
+    toast(!cekBayar ? 'Rani mengecek bukti bayar otomatis' : 'Cek bukti bayar otomatis dimatikan');
+  }
   const hidup = Date.now() - new Date(st.diperbarui_pada).getTime() < 90_000;
   const status = !hidup ? 'mati' : st.status;
   const gaya: Record<string, string> = {
@@ -117,11 +132,30 @@ function StatusBotWa({ onOtomatis }: { onOtomatis: (aktif: boolean) => void }) {
           >
             🤖 Nadia balas otomatis: {otomatis ? 'ON' : 'OFF'}
           </button>
+          {'cek_bayar_otomatis' in st && (
+            <button
+              type="button"
+              onClick={ubahCekBayar}
+              disabled={mengubah || peran !== 'admin'}
+              title={peran !== 'admin' ? 'Hanya admin yang bisa mengubah' : undefined}
+              className={`${cekBayar ? 'btn-emas' : 'btn-garis'} ml-2 text-sm`}
+              aria-pressed={cekBayar}
+            >
+              🧾 Rani cek bukti bayar: {cekBayar ? 'ON' : 'OFF'}
+            </button>
+          )}
           <p className="mt-2 text-xs opacity-80">
             {otomatis
               ? 'Nadia langsung membalas chat teks beberapa detik setelah pembeli selesai mengetik. Keluhan juga dibalas langsung (tercatat di log untuk ditindaklanjuti). Hanya harga yang tidak cocok dengan website atau kiriman gambar/suara/file yang tetap jadi draf.'
               : 'Nadia hanya menyiapkan draf; balasan terkirim setelah Anda klik Kirim.'}
           </p>
+          {cekBayar && 'cek_bayar_otomatis' in st && (
+            <p className="mt-1 text-xs opacity-80">
+              🧾 Gambar bukti bayar dibaca AI: jika nominal SAMA PERSIS dengan total pesanan pembeli itu & penerimanya merchant QRIS toko, status otomatis jadi
+              <b> Sudah dibayar</b> dan pembeli diberi ucapan terima kasih. Selain itu Anda diberi tahu untuk cek manual. Tetap cocokkan dengan mutasi QRIS
+              sebelum belanja.
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -348,7 +382,8 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
                       p.arah === 'keluar' ? 'rounded-br-sm bg-navy text-white' : 'rounded-bl-sm bg-white text-gray-800'
                     }`}
                   >
-                    {p.isi}
+                    {p.media_path && <GambarWa path={p.media_path} />}
+                    {p.media_path ? p.isi.replace(/^\[Gambar\]\s*/, '') : p.isi}
                     <span
                       className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${p.arah === 'keluar' ? 'text-white/70' : 'text-gray-400'}`}
                     >

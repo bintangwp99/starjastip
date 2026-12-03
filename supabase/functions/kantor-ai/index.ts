@@ -208,6 +208,7 @@ interface InfoModel {
   nama: string;
   konteks: number;
   json: boolean;
+  gambar: boolean; // bisa membaca gambar (vision)
 }
 let cacheKatalog: { waktu: number; daftar: InfoModel[] } | null = null;
 
@@ -237,6 +238,7 @@ async function katalogGratis(): Promise<InfoModel[]> {
           nama: String(m.name ?? m.id),
           konteks: Number(m.context_length ?? 0),
           json: sp.includes('structured_outputs') || sp.includes('response_format'),
+          gambar: ((m.architecture?.input_modalities ?? []) as string[]).includes('image'),
         };
       })
       // yang mendukung format JSON & konteks besar didahulukan
@@ -352,6 +354,7 @@ interface Kandidat {
   berbayar: boolean;
   json: boolean;
   nama: string;
+  gambar: boolean; // bisa membaca gambar
 }
 
 /**
@@ -375,10 +378,11 @@ async function daftarKandidat(): Promise<Kandidat[]> {
       berbayar,
       json: model === MODEL_ROUTER || !!katalog.find((m) => m.id === model)?.json,
       nama: katalog.find((m) => m.id === model)?.nama ?? model,
+      gambar: !!katalog.find((m) => m.id === model)?.gambar,
     });
   if (adaOr && utama) or(utama, !katalog.some((m) => m.id === utama) && utama !== MODEL_ROUTER);
-  for (const m of gemini) tambah({ id: `gemini:${m}`, model: m, penyedia: 'gemini', berbayar: false, json: true, nama: `Gemini · ${m}` });
-  for (const m of groq) tambah({ id: `groq:${m}`, model: m, penyedia: 'groq', berbayar: false, json: true, nama: `Groq · ${m}` });
+  for (const m of gemini) tambah({ id: `gemini:${m}`, model: m, penyedia: 'gemini', berbayar: false, json: true, nama: `Gemini · ${m}`, gambar: true });
+  for (const m of groq) tambah({ id: `groq:${m}`, model: m, penyedia: 'groq', berbayar: false, json: true, nama: `Groq · ${m}`, gambar: /llama-4|vision/.test(m) });
   if (adaOr) {
     or(MODEL_ROUTER, false);
     for (const m of katalog) or(m.id, false);
@@ -412,7 +416,7 @@ function buangUlangan(teks: string) {
 }
 
 /** Coba SATU model (maks. 2 kali jika jawabannya rusak). */
-async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Record<string, unknown>): Promise<HasilCoba> {
+async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Record<string, unknown>, gambar?: string): Promise<HasilCoba> {
   const model = k.model;
   const apiKey = kunciPenyedia(k.penyedia);
   const namaPenyedia = PENYEDIA[k.penyedia].label;
@@ -428,7 +432,9 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
           model,
           messages: [
             { role: 'system', content: sistem },
-            { role: 'user', content: isi },
+            gambar
+              ? { role: 'user', content: [{ type: 'text', text: isi }, { type: 'image_url', image_url: { url: gambar } }] }
+              : { role: 'user', content: isi },
           ],
           ...(pakaiFormat ? { response_format: { type: 'json_schema', json_schema: { name: 'hasil', strict: true, schema } } } : {}),
         }),
@@ -489,7 +495,14 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
   return { ok: false, pesan: 'gagal', istirahatMenit: 5 };
 }
 
-async function tanyaAi<T>(system: string, isi: string, schema: Record<string, unknown>, _effort: 'low' | 'medium' | 'high'): Promise<T> {
+/** `gambar` (data URI) → hanya model yang bisa membaca gambar yang dicoba. */
+async function tanyaAi<T>(
+  system: string,
+  isi: string,
+  schema: Record<string, unknown>,
+  _effort: 'low' | 'medium' | 'high',
+  gambar?: string,
+): Promise<T> {
   if (!kunciPenyedia('openrouter') && !kunciPenyedia('gemini') && !kunciPenyedia('groq')) {
     throw new Error('Belum ada API key AI. Isi OPENROUTER_API_KEY, GEMINI_API_KEY, atau GROQ_API_KEY di Supabase → Edge Functions → Secrets');
   }
@@ -506,11 +519,12 @@ async function tanyaAi<T>(system: string, isi: string, schema: Record<string, un
   for (const k of await daftarKandidat()) {
     if (Date.now() - mulai > BATAS_WAKTU_MS || dicoba >= BATAS_PERCOBAAN) break;
     if (sedangIstirahat(status.get(k.id))) continue;
+    if (gambar && !k.gambar) continue;
     // kuota gratis OpenRouter habis → lewati model gratis OpenRouter (Gemini/Groq & model berbayar tetap dicoba)
     if (k.penyedia === 'openrouter' && !k.berbayar && kuotaHabis) continue;
     dicoba++;
 
-    const r = await cobaModel(k, sistem, isi, schema);
+    const r = await cobaModel(k, sistem, isi, schema, gambar);
     if (r.ok) {
       await catatModel(k.id, true);
       modelTerakhir = r.dipakai;
@@ -526,6 +540,9 @@ async function tanyaAi<T>(system: string, isi: string, schema: Record<string, un
     await catatModel(k.id, false, r.istirahatMenit, r.pesan);
   }
 
+  if (gambar && dicoba === 0) {
+    throw new Error('Belum ada model AI yang bisa membaca gambar. Isi Secret GEMINI_API_KEY (gratis) agar bukti bayar bisa dicek otomatis.');
+  }
   if (kuotaHabis) {
     const saran = !kunciPenyedia('gemini')
       ? 'Tambahkan Secret GEMINI_API_KEY (gratis, kuota jauh lebih besar), '
@@ -1196,21 +1213,29 @@ async function kirimWa(db: Db, percakapanId: string, isi: string) {
  * atau pembeli mengirim gambar/suara/file (AI tidak bisa melihat isinya).
  */
 async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
-  const { data: setel } = await db.from('status_wa_bot').select('balas_otomatis').eq('id', 1).maybeSingle();
-  if (!setel?.balas_otomatis) return { dikirim: false, alasan: 'Mode balas otomatis mati' };
+  const { data: setel } = await db.from('status_wa_bot').select('*').eq('id', 1).maybeSingle();
 
   const pesanTerakhir = async () =>
     (
       await db
         .from('pesan_wa')
-        .select('arah,tipe,wa_message_id')
+        .select('arah,tipe,wa_message_id,media_path,media_mime')
         .eq('percakapan_id', percakapanId)
         .order('dibuat_pada', { ascending: false })
         .limit(1)
         .maybeSingle()
-    ).data as { arah: string; tipe: string | null; wa_message_id: string | null } | null;
+    ).data as { arah: string; tipe: string | null; wa_message_id: string | null; media_path: string | null; media_mime: string | null } | null;
   const akhir = await pesanTerakhir();
   if (!akhir || akhir.arah !== 'masuk') return { dikirim: false, alasan: 'Chat sudah dibalas' };
+
+  // Pembeli mengirim gambar → Rani cek apakah ini bukti bayar (jalan walau mode balas otomatis mati).
+  if (setel?.cek_bayar_otomatis !== false && akhir.tipe === 'image' && akhir.media_path) {
+    const { data: pcb } = await db.from('percakapan_wa').select('id,no_wa,nama').eq('id', percakapanId).maybeSingle();
+    const bukti = pcb ? await cekBuktiBayar(db, pcb as { id: string; no_wa: string }, { ...akhir, media_path: akhir.media_path }) : null;
+    if (bukti && bukti.jenis !== 'bukan_bukti') return await tanggapiBukti(db, percakapanId, akhir.wa_message_id, bukti, situs, !!setel?.balas_otomatis);
+  }
+
+  if (!setel?.balas_otomatis) return { dikirim: false, alasan: 'Mode balas otomatis mati' };
 
   // Ambil alih manusia: pembeli minta admin, atau admin baru membalas sendiri dari HP → Nadia diam.
   const { data: riwayat } = await db
@@ -1256,6 +1281,192 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
       : `Membalas otomatis chat WA dari ${siapa}`,
   });
   return { dikirim: true };
+}
+
+// ---------------------------------------------------------
+// 6c) RANI — cek bukti bayar QRIS dari WhatsApp
+// AI (vision) hanya MEMBACA gambar: nominal, penerima, berhasil/tidak.
+// Keputusan lunas dibuat kode di sini: nominal harus SAMA PERSIS dengan total
+// pesanan yang masih "menunggu pembayaran" milik pembeli itu, dan penerimanya
+// merchant QRIS toko. Selain itu → admin cek manual.
+// ---------------------------------------------------------
+const MERCHANT_QRIS = () => Deno.env.get('QRIS_MERCHANT') ?? 'STAR CELL';
+const normNo = (v: string) => {
+  const d = String(v ?? '').replace(/\D/g, '');
+  return d.startsWith('0') ? `62${d.slice(1)}` : d;
+};
+const hurufAngka = (v: string) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+function keBase64(buf: ArrayBuffer) {
+  const b = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+interface PesananTunggu {
+  id: string;
+  kode: string;
+  total: number;
+  status: string;
+  nama: string;
+}
+
+type HasilBukti =
+  | { jenis: 'lunas'; pesanan: PesananTunggu; nominal: number }
+  | { jenis: 'cek_manual'; alasan: string; pesanan: PesananTunggu | null; nominal: number }
+  | { jenis: 'bukan_bukti' };
+
+async function cekBuktiBayar(
+  db: Db,
+  pc: { id: string; no_wa: string },
+  msg: { wa_message_id: string | null; media_path: string; media_mime: string | null },
+): Promise<HasilBukti | null> {
+  // Pesanan yang menunggu pembayaran: dari kode di chat (30 pesan terakhir) atau dari nomor WA pemesan.
+  const { data: chat } = await db
+    .from('pesan_wa')
+    .select('isi')
+    .eq('percakapan_id', pc.id)
+    .eq('arah', 'masuk')
+    .order('dibuat_pada', { ascending: false })
+    .limit(30);
+  const kodeChat = [...new Set(daftar<{ isi: string }>(chat).flatMap((m) => (m.isi ?? '').toUpperCase().match(/STJ-\d{6}-[A-Z0-9]{4}/g) ?? []))];
+  const { data: ps } = await db
+    .from('pesanan')
+    .select('id,kode,total,status,dibuat_pada,pemesan(nama,no_wa)')
+    .eq('status', 'menunggu_pembayaran')
+    .gte('dibuat_pada', new Date(Date.now() - 45 * 864e5).toISOString())
+    .order('dibuat_pada', { ascending: false })
+    .limit(200);
+  const nomor = normNo(pc.no_wa);
+  const calon: PesananTunggu[] = daftar<Record<string, any>>(ps)
+    .filter((p) => kodeChat.includes(p.kode) || normNo(p.pemesan?.no_wa) === nomor)
+    .map((p) => ({ id: p.id, kode: p.kode, total: Number(p.total), status: p.status, nama: p.pemesan?.nama ?? '' }));
+  if (!calon.length) return null; // tidak ada tagihan → perlakukan seperti gambar biasa
+
+  // Unduh gambar dari Storage (bucket privat) lalu kirim ke model yang bisa membaca gambar.
+  const { data: file, error } = await db.storage.from('wa-media').download(msg.media_path);
+  if (error || !file) return { jenis: 'cek_manual', alasan: 'gambar bukti tidak bisa dibuka', pesanan: calon[0], nominal: 0 };
+  if (file.size > 5 * 1024 * 1024) return { jenis: 'cek_manual', alasan: 'gambar terlalu besar untuk dicek AI', pesanan: calon[0], nominal: 0 };
+  const dataUri = `data:${msg.media_mime || 'image/jpeg'};base64,${keBase64(await file.arrayBuffer())}`;
+
+  const schema = obj({
+    bukti_bayar: { type: 'boolean', description: 'true jika gambar adalah bukti/struk transfer atau pembayaran QRIS' },
+    berhasil: { type: 'boolean', description: 'true jika tertulis berhasil/sukses/success (bukan pending/gagal)' },
+    nominal: { type: 'integer', description: 'Jumlah yang dibayar dalam Rupiah tanpa titik (mis. 122000); 0 jika tidak terbaca' },
+    penerima: str('Nama penerima/merchant persis seperti tertulis; kosong jika tidak ada'),
+    waktu: str('Tanggal & jam transaksi seperti tertulis; kosong jika tidak ada'),
+    catatan: str('Hal mencurigakan (mis. tampak diedit, nominal terpotong); kosong jika tidak ada'),
+  });
+  let baca: { bukti_bayar: boolean; berhasil: boolean; nominal: number; penerima: string; waktu: string; catatan: string };
+  try {
+    baca = await tanyaAi(
+      'Peranmu: RANI, Admin Pesanan STARJASTIP. Kamu membaca bukti pembayaran dengan teliti dan jujur. Jangan menebak angka yang tidak terbaca.',
+      `Baca gambar ini. Apakah ini bukti pembayaran? Tulis nominal yang dibayar (bukan saldo, bukan biaya admin), nama penerima/merchant, status, dan waktu transaksi.`,
+      schema,
+      'low',
+      dataUri,
+    );
+  } catch (e) {
+    return { jenis: 'cek_manual', alasan: `AI belum bisa membaca gambar: ${(e as Error).message}`, pesanan: calon[0], nominal: 0 };
+  }
+  if (!baca.bukti_bayar) return { jenis: 'bukan_bukti' };
+
+  const nominal = Math.round(Number(baca.nominal) || 0);
+  const cocok = calon.filter((p) => p.total === nominal);
+  const pilih = cocok.find((p) => kodeChat.includes(p.kode)) ?? (cocok.length === 1 ? cocok[0] : null);
+  const penerimaOk = hurufAngka(baca.penerima).includes(hurufAngka(MERCHANT_QRIS()));
+  const ringkas = `Rp${nominal.toLocaleString('id-ID')} ke "${baca.penerima || '-'}" (${baca.waktu || 'waktu tidak terbaca'})`;
+
+  const alasan = !baca.berhasil
+    ? `status transaksi bukan "berhasil" — ${ringkas}`
+    : !nominal
+      ? 'nominal tidak terbaca'
+      : !pilih
+        ? cocok.length > 1
+          ? `nominal ${ringkas} cocok dengan beberapa pesanan`
+          : `nominal ${ringkas} tidak sama dengan total pesanan (${calon.map((p) => `${p.kode} ${formatRp(p.total)}`).join(', ')})`
+        : !penerimaOk
+          ? `penerima bukan ${MERCHANT_QRIS()} — ${ringkas}`
+          : baca.catatan
+            ? `AI curiga: ${baca.catatan}`
+            : '';
+  if (alasan) return { jenis: 'cek_manual', alasan, pesanan: pilih ?? calon[0], nominal };
+
+  // Lunas → ubah status (hanya jika masih menunggu pembayaran).
+  const catatan = `✅ Lunas otomatis (Rani AI, ${tglWib(new Date())} WIB): bukti QRIS ${ringkas}. Cocokkan dengan mutasi QRIS sebelum belanja.`;
+  const { data: lama } = await db.from('pesanan').select('catatan_admin').eq('id', pilih!.id).maybeSingle();
+  const { data: ubah, error: e2 } = await db
+    .from('pesanan')
+    .update({
+      status: 'dibayar',
+      dikonfirmasi_oleh: 'Rani (AI)',
+      dikonfirmasi_pada: new Date().toISOString(),
+      bukti_bayar_path: msg.media_path,
+      catatan_admin: [lama?.catatan_admin, catatan].filter(Boolean).join('\n'),
+    })
+    .eq('id', pilih!.id)
+    .eq('status', 'menunggu_pembayaran')
+    .select('id');
+  if (e2 || !ubah?.length) return { jenis: 'cek_manual', alasan: `gagal mengubah status: ${e2?.message ?? 'status sudah berubah'}`, pesanan: pilih, nominal };
+  return { jenis: 'lunas', pesanan: pilih!, nominal };
+}
+
+/** Ucapan terima kasih + notifikasi ke pemilik setelah Rani mengecek bukti bayar. */
+async function tanggapiBukti(
+  db: Db,
+  percakapanId: string,
+  untuk: string | null,
+  b: Exclude<HasilBukti, { jenis: 'bukan_bukti' }>,
+  situs: string,
+  kirim: boolean,
+) {
+  const p = b.pesanan;
+  const sapa = p?.nama ? ` ${p.nama.trim().split(/\s+/)[0]}` : '';
+  const lunas = b.jenis === 'lunas';
+  const balasan = lunas
+    ? `Terima kasih Kak${sapa} 🙏 Pembayaran ${formatRp(b.nominal)} untuk pesanan *${p!.kode}* sudah kami terima, status pesanan sekarang *Sudah dibayar* ✅\n\nBarang akan kami belikan langsung di UAE. Status pesanan bisa dicek kapan saja di ${situs}/cek-pesanan 😊`
+    : `Terima kasih Kak${sapa} 🙏 Bukti pembayarannya sudah kami terima. Admin akan mengecek dan mengonfirmasi pesanan${p ? ` *${p.kode}*` : ''} secepatnya ya 😊`;
+
+  if (!lunas && p) {
+    // Simpan bukti di pesanan agar admin tinggal mencocokkan.
+    await db.from('pesanan').update({ bukti_bayar_path: (await pesanTerakhirMedia(db, percakapanId)) ?? null }).eq('id', p.id).is('bukti_bayar_path', null);
+  }
+  await db.from('log_kantor_ai').insert({
+    karyawan: 'Rani',
+    pesan: lunas
+      ? `Bukti bayar ${p!.kode} cocok (${formatRp(b.nominal)}) → status diubah ke "Sudah dibayar". Cocokkan dengan mutasi QRIS sebelum belanja.`
+      : `PERLU DITINDAKLANJUTI: bukti bayar${p ? ` ${p.kode}` : ''} perlu dicek manual — ${b.alasan}`,
+  });
+
+  let dikirim = false;
+  if (kirim) {
+    await kirimWa(db, percakapanId, balasan);
+    dikirim = true;
+  } else {
+    await db
+      .from('percakapan_wa')
+      .update({ draf: balasan, draf_niat: 'pembayaran', draf_perlu_admin: !lunas, draf_catatan: lunas ? null : b.alasan, draf_peringatan: [], draf_untuk: untuk })
+      .eq('id', percakapanId);
+  }
+  // Teks untuk notifikasi WA ke pemilik (dikirim bot ke NOTIF_KE / chat sendiri).
+  const notif = lunas
+    ? `💰 *Pembayaran diterima otomatis*\n${p!.kode} · ${p!.nama} · ${formatRp(b.nominal)}\nStatus → Sudah dibayar. Cocokkan dengan mutasi QRIS sebelum belanja.\n${situs}/admin/pesanan/${p!.id}`
+    : `🧾 *Bukti bayar perlu dicek manual*\n${p ? `${p.kode} · ${p.nama} · total ${formatRp(p.total)}\n` : ''}Alasan: ${b.alasan}${p ? `\n${situs}/admin/pesanan/${p.id}` : ''}`;
+  return { dikirim, bukti: b.jenis, notif };
+}
+
+async function pesanTerakhirMedia(db: Db, percakapanId: string) {
+  const { data } = await db
+    .from('pesan_wa')
+    .select('media_path')
+    .eq('percakapan_id', percakapanId)
+    .eq('arah', 'masuk')
+    .not('media_path', 'is', null)
+    .order('dibuat_pada', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return (data?.media_path as string | undefined) ?? null;
 }
 
 /** Pembeli menulis kata "admin" (mis. "ADMIN", "mau ngobrol sama admin") → ditangani manusia. */

@@ -77,6 +77,30 @@ function isiPesan(msg) {
   const label = KETERANGAN[msg.type] ?? 'Pesan';
   return `[${label}]${msg.body && msg.type !== 'location' ? ' ' + msg.body : ''}`;
 }
+/**
+ * Simpan gambar dari pembeli (mis. bukti bayar) ke Supabase Storage bucket PRIVAT 'wa-media'.
+ * Hanya gambar ≤ 5 MB. Gagal menyimpan tidak menghalangi pesan tercatat.
+ */
+async function simpanMedia(msg, percakapanId) {
+  if (msg.type !== 'image' || !msg.hasMedia) return {};
+  try {
+    const media = await msg.downloadMedia();
+    if (!media?.data) return {};
+    const buf = Buffer.from(media.data, 'base64');
+    if (buf.length > 5 * 1024 * 1024) return {};
+    const ext = (media.mimetype.split('/')[1] || 'jpg').split(';')[0].replace('jpeg', 'jpg');
+    const path = `${percakapanId}/${msg.id.id}.${ext}`;
+    const { error } = await db.storage.from('wa-media').upload(path, buf, { contentType: media.mimetype, upsert: true });
+    if (error) {
+      log('⚠️ Gagal menyimpan gambar (sudah jalankan supabase/bukti-bayar.sql?):', error.message);
+      return {};
+    }
+    return { media_path: path, media_mime: media.mimetype };
+  } catch (e) {
+    log('⚠️ Gagal mengunduh gambar:', e.message);
+    return {};
+  }
+}
 const waktu = (msg) => new Date((msg.timestamp || Date.now() / 1000) * 1000).toISOString();
 const chatPribadi = (id) => typeof id === 'string' && (id.endsWith('@c.us') || id.endsWith('@lid'));
 
@@ -165,6 +189,7 @@ client.on('message', async (msg) => {
     const isi = isiPesan(msg).slice(0, 4000);
     const pada = waktu(msg);
     const p = await percakapan(nomor, msg.from, nama);
+    const media = await simpanMedia(msg, p.id);
     const { error } = await db.from('pesan_wa').insert({
       percakapan_id: p.id,
       arah: 'masuk',
@@ -173,6 +198,7 @@ client.on('message', async (msg) => {
       isi,
       sumber: 'bot',
       dibuat_pada: pada,
+      ...media,
     });
     if (error?.code === '23505') return;
     if (error) throw new Error(error.message);
@@ -208,8 +234,9 @@ function jadwalkanBalasOtomatis(percakapanId) {
   );
 }
 async function balasOtomatis(percakapanId) {
-  const { data: setel } = await db.from('status_wa_bot').select('balas_otomatis').eq('id', 1).maybeSingle();
-  if (!setel?.balas_otomatis) return;
+  const { data: setel } = await db.from('status_wa_bot').select('*').eq('id', 1).maybeSingle();
+  // Fungsi tetap dipanggil bila cek bukti bayar aktif (gambar dicek Rani walau Nadia tidak membalas otomatis).
+  if (!setel?.balas_otomatis && setel?.cek_bayar_otomatis === false) return;
   const res = await fetch(`${URL_DB}/functions/v1/kantor-ai`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${KUNCI}`, apikey: KUNCI, 'Content-Type': 'application/json' },
@@ -218,8 +245,11 @@ async function balasOtomatis(percakapanId) {
   });
   const hasil = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(hasil.error || `HTTP ${res.status}`);
-  log(hasil.dikirim ? '🤖 Nadia membalas otomatis (masuk antrean)' : `🤖 Nadia tidak membalas otomatis: ${hasil.alasan}`);
+  if (hasil.bukti) log(`🧾 Rani cek bukti bayar: ${hasil.bukti === 'lunas' ? 'LUNAS, status diubah' : 'perlu dicek manual'}`);
+  else if (hasil.alasan !== 'Mode balas otomatis mati')
+    log(hasil.dikirim ? '🤖 Nadia membalas otomatis (masuk antrean)' : `🤖 Nadia tidak membalas otomatis: ${hasil.alasan}`);
   if (hasil.dikirim) prosesAntrean(); // kirim sekarang, tanpa menunggu putaran antrean berikutnya
+  if (hasil.notif) await kirimNotifPemilik(hasil.notif);
 }
 
 // ---------------------------------------------------------
@@ -228,6 +258,21 @@ async function balasOtomatis(percakapanId) {
 const notifTerkirim = new Set(); // isi notifikasi yang baru dikirim (agar tidak tercatat di Kotak Masuk)
 let pesananTerakhir = new Date().toISOString(); // hanya pesanan yang masuk setelah bot menyala
 const rp = (n) => 'Rp' + Number(n || 0).toLocaleString('id-ID');
+
+/** Kirim notifikasi internal ke NOTIF_KE (atau chat ke diri sendiri). */
+async function kirimNotifPemilik(teks) {
+  if (statusSekarang !== 'terhubung') return;
+  const tujuan = NOTIF_KE.length ? NOTIF_KE.map((n) => `${n}@c.us`) : [client.info.wid._serialized];
+  for (const t of tujuan) {
+    try {
+      notifTerkirim.add(teks);
+      setTimeout(() => notifTerkirim.delete(teks), 60_000);
+      await client.sendMessage(t, teks);
+    } catch (e) {
+      log('⚠️ Notifikasi ke pemilik gagal:', e.message);
+    }
+  }
+}
 
 async function cekPesananBaru() {
   if (berhenti || statusSekarang !== 'terhubung') return;
@@ -249,17 +294,8 @@ async function cekPesananBaru() {
       'Status: menunggu pembayaran',
       `${SITUS}/admin/pesanan/${p.id}`,
     ].join('\n');
-    const tujuan = NOTIF_KE.length ? NOTIF_KE.map((n) => `${n}@c.us`) : [client.info.wid._serialized];
-    for (const t of tujuan) {
-      try {
-        notifTerkirim.add(teks);
-        setTimeout(() => notifTerkirim.delete(teks), 60_000);
-        await client.sendMessage(t, teks);
-        log(`🔔 Notifikasi pesanan ${p.kode} terkirim`);
-      } catch (e) {
-        log('⚠️ Notifikasi pesanan gagal:', e.message);
-      }
-    }
+    await kirimNotifPemilik(teks);
+    log(`🔔 Notifikasi pesanan ${p.kode} terkirim`);
   }
 }
 setInterval(() => cekPesananBaru().catch((e) => log('⚠️', e.message)), 30_000);

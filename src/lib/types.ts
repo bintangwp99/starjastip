@@ -67,6 +67,8 @@ export interface Pesanan {
   metode_bayar: string;
   catatan: string | null;
   catatan_admin: string | null;
+  /** Gambar bukti bayar dari WhatsApp (bucket privat wa-media). */
+  bukti_bayar_path?: string | null;
   kurs_aed_idr: number;
   subtotal: number;
   total_berat_kg: number;
@@ -302,4 +304,7 @@ export interface PesanWa {
   sumber: string;
   error: string | null;
   dibuat_pada: string;
+  /** Gambar dari pembeli di bucket privat wa-media. */
+  media_path?: string | null;
+  media_mime?: string | null;
 }

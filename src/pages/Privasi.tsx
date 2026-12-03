@@ -26,6 +26,7 @@ const POIN: { judul: string; isi: string[] }[] = [
       'Supabase untuk penyimpanan database website.',
       'Layanan AI (OpenRouter, Google Gemini, atau Groq) untuk menyusun balasan chat. Yang dikirim ke layanan AI hanya isi percakapan; nomor telepon & email di dalam pesan disamarkan, dan nama/alamat Anda tidak dikirim.',
       'Sebagian pertanyaan umum (produk, harga, cara pesan) dapat DIBALAS OTOMATIS oleh asisten AI kami, "Nadia", berdasarkan data resmi di website. Admin memantau percakapan dan dapat mengambil alih kapan saja. Jika jawaban terasa keliru atau Anda ingin bicara dengan admin, cukup balas "ADMIN".',
+      'Gambar yang Anda kirim lewat WhatsApp (mis. bukti pembayaran) disimpan di penyimpanan privat yang hanya bisa dibuka staf. Bukti pembayaran dibaca oleh layanan AI di atas untuk mencocokkan nominal dengan pesanan Anda, agar konfirmasi lebih cepat; admin tetap mencocokkannya dengan mutasi QRIS.',
     ],
   },
   {

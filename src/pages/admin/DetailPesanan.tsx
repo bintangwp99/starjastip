@@ -10,6 +10,7 @@ import { formatAed, formatRupiah } from '../../lib/harga';
 import { pesanError, supabase } from '../../lib/supabase';
 import { DAFTAR_STATUS, LABEL_STATUS, type Pesanan, type StatusPesanan } from '../../lib/types';
 import { formatTanggal, linkWa } from '../../lib/util';
+import GambarWa from '../../components/GambarWa';
 
 function Baris({ label, nilai }: { label: string; nilai: ReactNode }) {
   return (
@@ -200,6 +201,13 @@ export default function DetailPesanan() {
         </div>
 
         <aside className="h-fit space-y-4">
+          {p.bukti_bayar_path && (
+            <div className="kartu space-y-2 p-5">
+              <h2 className="text-lg font-bold">🧾 Bukti Bayar (WhatsApp)</h2>
+              <GambarWa path={p.bukti_bayar_path} kecil />
+              <p className="text-xs text-gray-500">Dikirim pembeli lewat WhatsApp. Cocokkan dengan mutasi QRIS.</p>
+            </div>
+          )}
           {p.status === 'menunggu_pembayaran' && (
             <div className="kartu space-y-3 border-l-4 border-emas p-5">
               <h2 className="text-lg font-bold">Konfirmasi Pembayaran</h2>
