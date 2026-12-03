@@ -81,6 +81,8 @@ interface Tugas {
   naskah: Record<string, unknown> | null;
   desain: Record<string, unknown> | null;
   jadwal: Record<string, unknown> | null;
+  kode_referal: string | null;
+  jumlah_slide: number | null;
   pemeriksaan: Record<string, unknown> | null;
   catatan_revisi: string | null;
 }
@@ -115,6 +117,23 @@ async function muatToko(db: Db) {
   return { produk: daftar, tutup };
 }
 
+interface KodeAktif {
+  kode: string;
+  diskon_persen: number;
+}
+
+/** Kode referal aktif + persen diskon untuk pembeli (TANPA komisi/pemilik — itu rahasia internal). */
+async function muatKode(db: Db): Promise<KodeAktif[]> {
+  const { data } = await db.from('kode_referal').select('kode,diskon_persen').eq('aktif', true).order('kode');
+  return (data ?? []).map((r: Record<string, unknown>) => ({ kode: String(r.kode), diskon_persen: Number(r.diskon_persen) }));
+}
+
+const teksKode = (k: KodeAktif[]) =>
+  k.length ? k.map((x) => `- ${x.kode}: pembeli hemat ${x.diskon_persen}% dari subtotal`).join('\n') : '- (belum ada kode aktif)';
+
+/** Ambil kode referal yang disebut di teks (mis. arahan pemilik). */
+const kodeDisebut = (teks: string, k: KodeAktif[]) => k.filter((x) => new RegExp(`\\b${x.kode}\\b`, 'i').test(teks)).map((x) => x.kode);
+
 const formatRp = (n: number) => 'Rp' + n.toLocaleString('id-ID');
 const tglWib = (d: Date) => d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full', timeStyle: 'short' });
 const hariIniWib = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
@@ -146,6 +165,7 @@ Gaya bahasa: Bahasa Indonesia santai, hangat dan sopan, seperti admin olshop yan
 
 Aturan yang tidak boleh dilanggar:
 - Harga HANYA boleh diambil persis dari daftar produk yang diberikan. Jangan mengarang harga, diskon, promo, gratis ongkir dalam negeri, stok, bonus, atau testimoni pembeli.
+- Satu-satunya diskon yang ada adalah KODE REFERAL resmi yang disebut di tugas (dimasukkan pembeli saat checkout, persen hemat persis sesuai data). Jangan mengarang kode atau persen lain.
 - Jangan membuat klaim kesehatan/medis, "pasti halal", "termurah", "paling murah se-Indonesia", atau sertifikasi yang tidak ada di data.
 - Jangan menyebut nama toko jastip lain atau menjelekkan pihak lain.
 - Jangan menjanjikan tanggal barang tiba.`;
@@ -583,8 +603,9 @@ const angka = (v: unknown) => daftar(v).map(Number).filter((n) => Number.isInteg
 // 1) BIMA — Manajer: rencana konten
 // ---------------------------------------------------------
 async function buatRencana(db: Db, jumlah: number, mulai: string, arahan: string) {
-  const { produk, tutup } = await muatToko(db);
+  const [{ produk, tutup }, kode] = await Promise.all([muatToko(db), muatKode(db)]);
   if (produk.length === 0) throw new Error('Belum ada produk aktif');
+  const kodeDiminta = kodeDisebut(arahan, kode);
 
   const { data: lama } = await db
     .from('tugas_konten')
@@ -600,13 +621,24 @@ async function buatRencana(db: Db, jumlah: number, mulai: string, arahan: string
         jam_tayang: str('Jam tayang WIB, format HH:MM'),
         tema: str('Judul tema konten, singkat'),
         tujuan: { type: 'string', enum: ['kenalan', 'jualan', 'urgensi', 'edukasi'] },
-        produk_ids: arr({ type: 'integer' }, '1-3 id produk dari daftar'),
+        produk_ids: arr({ type: 'integer' }, '1-4 id produk dari daftar'),
+        kode_referal: { type: 'string', enum: ['', ...kode.map((k) => k.kode)], description: 'Kode referal yang dipromosikan konten ini, kosong jika tidak ada' },
+        jumlah_slide: { type: 'integer', description: '1 = satu poster lengkap; 3-5 = story bersambung' },
         brief: str('Arahan untuk tim (penulis & desainer), 1-3 kalimat'),
       }),
     ),
   });
 
-  const isi = `Hari ini ${hariIniWib()}. Susun rencana ${jumlah} konten IG Story (1 konten per hari) mulai tanggal ${mulai}.
+  const isi = `Hari ini ${hariIniWib()}. Susun rencana ${jumlah} konten IG Story mulai tanggal ${mulai} (biasanya 1 konten per hari; boleh beberapa konten di hari yang sama jika arahan pemilik memintanya, mis. 1 poster untuk tiap kode referal).
+
+Kode referal resmi yang aktif (pembeli memasukkannya saat checkout):
+${teksKode(kode)}
+${
+  kodeDiminta.length
+    ? `PEMILIK MEMINTA KODE: ${kodeDiminta.join(', ')}. Buat tepat 1 konten untuk SETIAP kode itu (isi kode_referal), dengan produk & tampilan yang sama/serupa agar adil.`
+    : 'Isi kode_referal hanya jika arahan pemilik meminta promosi kode tertentu.'
+}
+Jika pemilik meminta "1 poster" / "poster berisi semua informasi", set jumlah_slide = 1 dan pilih 3-4 produk unggulan. Selain itu jumlah_slide 3-5.
 ${tutup ? `Jangan jadwalkan setelah PO ditutup (${tutup.toISOString().slice(0, 10)}). Makin dekat tanggal tutup, makin kuat ajakan "segera pesan".` : ''}
 
 Campurkan jenis konten: kenalan produk, best seller, edukasi singkat (mis. beda jenis kurma, cara pakai bakhoor), urgensi PO, dan cara pesan.
@@ -627,6 +659,7 @@ ${teksProduk(produk)}`;
   );
 
   const idValid = new Set(produk.map((p) => p.id));
+  const kodeValid = new Set(kode.map((k) => k.kode));
   const batasTutup = tutup ? tutup.toISOString().slice(0, 10) : null;
   const baris = daftar<Record<string, unknown>>(hasil.tugas)
     .filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t.tanggal_tayang)))
@@ -637,10 +670,21 @@ ${teksProduk(produk)}`;
       jam_tayang: /^\d{2}:\d{2}$/.test(String(t.jam_tayang)) ? t.jam_tayang : '19:00',
       tema: potong(t.tema, 120),
       tujuan: ['kenalan', 'jualan', 'urgensi', 'edukasi'].includes(String(t.tujuan)) ? t.tujuan : 'jualan',
-      produk_ids: angka(t.produk_ids).filter((id) => idValid.has(id)).slice(0, 3),
+      produk_ids: angka(t.produk_ids).filter((id) => idValid.has(id)).slice(0, 4),
+      kode_referal: kodeValid.has(String(t.kode_referal).toUpperCase()) ? String(t.kode_referal).toUpperCase() : null,
+      jumlah_slide: Math.min(5, Math.max(1, Math.round(Number(t.jumlah_slide) || 4))),
       brief: potong(t.brief, 600),
     }))
     .filter((t) => t.produk_ids.length > 0);
+
+  // Pastikan setiap kode yang diminta pemilik benar-benar kebagian 1 konten
+  // (model gratis kadang lupa / mengulang kode yang sama).
+  if (kodeDiminta.length && baris.length) {
+    const sisa = kodeDiminta.filter((k) => !baris.some((b) => b.kode_referal === k));
+    const dobel = baris.filter((b, i) => !b.kode_referal || baris.findIndex((x) => x.kode_referal === b.kode_referal) !== i);
+    for (const b of dobel) if (sisa.length) b.kode_referal = sisa.shift()!;
+    for (const k of sisa) if (baris.length < 7) baris.push({ ...baris[0], kode_referal: k });
+  }
 
   if (baris.length === 0) throw new Error('Bima belum bisa menyusun rencana (cek tanggal mulai & tanggal tutup PO)');
   const { data: dibuat, error } = await db.from('tugas_konten').insert(baris).select('id');
@@ -655,11 +699,26 @@ ${teksProduk(produk)}`;
 // ---------------------------------------------------------
 // 2) SEKAR — Penulis naskah
 // ---------------------------------------------------------
-async function tulisNaskah(t: Tugas, produk: FaktaProduk[], tutup: Date | null) {
+/** Info kode referal untuk prompt Sekar/Arka/Laras/Bima. */
+function teksKupon(k: KodeAktif | null) {
+  return k
+    ? `\nKODE REFERAL konten ini: ${k.kode} — pembeli yang memasukkan kode ${k.kode} saat checkout hemat ${k.diskon_persen}% dari subtotal. Tonjolkan kode ini (tulis persis "${k.kode}"). Website otomatis menampilkan kotak kupon berisi kode & persennya.`
+    : '';
+}
+
+async function kuponTugas(db: Db, t: Tugas): Promise<KodeAktif | null> {
+  if (!t.kode_referal) return null;
+  return (await muatKode(db)).find((k) => k.kode === t.kode_referal) ?? null;
+}
+
+const jumlahSlide = (t: Tugas) => Math.min(5, Math.max(1, Number(t.jumlah_slide) || 4));
+
+async function tulisNaskah(t: Tugas, produk: FaktaProduk[], tutup: Date | null, kupon: KodeAktif | null) {
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
+  const n1 = jumlahSlide(t) === 1;
   const schema = obj({
     hook: str('Kalimat pembuka yang bikin orang berhenti scroll'),
-    slides: arr(obj({ judul: str('Maks 45 karakter'), isi: str('Maks 140 karakter') }), '3-5 slide story'),
+    slides: arr(obj({ judul: str('Maks 45 karakter'), isi: str('Maks 140 karakter') }), n1 ? 'TEPAT 1 slide (poster)' : '3-5 slide story'),
     caption: str('Caption untuk feed/arsip highlight, 2-4 kalimat + ajakan'),
     hashtag: arr({ type: 'string' }, '5-8 hashtag tanpa spasi'),
   });
@@ -677,7 +736,12 @@ Arahan Bima: ${t.brief ?? '-'}
 Produk yang dibahas (pakai harga persis seperti ini):
 ${teksProduk(terpilih)}
 
-Ketentuan: 3-5 slide. Slide terakhir berisi ajakan memesan lewat link di story. Tulis harga dengan format "Rp" seperti di daftar.${revisi}`;
+${teksKupon(kupon)}
+Ketentuan: ${
+    n1
+      ? 'TEPAT 1 slide berupa POSTER LENGKAP. judul = headline singkat yang menarik; isi = 1 kalimat ajakan. Info lain (PO tutup, tanpa ongkir, QRIS, foto & harga produk, cara pesan, link) sudah otomatis ada di poster, jangan diulang.'
+      : `${jumlahSlide(t)} slide (boleh 3-5). Slide terakhir berisi ajakan memesan lewat link di story${kupon ? ` dan menyebut kode ${kupon.kode}` : ''}.`
+  } Tulis harga dengan format "Rp" seperti di daftar.${revisi}`;
   const n = await tanyaAi<Record<string, unknown>>(
     `${konteksToko(tutup)}\n\nPeranmu: SEKAR, Penulis Naskah. Kamu menulis naskah IG Story yang singkat, jelas dan menjual tanpa berlebihan.`,
     isi,
@@ -702,10 +766,11 @@ Ketentuan: 3-5 slide. Slide terakhir berisi ajakan memesan lewat link di story. 
 // ---------------------------------------------------------
 // 3) ARKA — Desainer: memilih tata letak tiap slide
 // ---------------------------------------------------------
-const TATA_LETAK = ['sampul', 'produk', 'daftar', 'hitung_mundur', 'ajakan'];
+const TATA_LETAK = ['sampul', 'produk', 'daftar', 'hitung_mundur', 'ajakan', 'poster'];
 
-async function buatDesain(t: Tugas, produk: FaktaProduk[], tutup: Date | null) {
+async function buatDesain(t: Tugas, produk: FaktaProduk[], tutup: Date | null, kupon: KodeAktif | null) {
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
+  const n1 = jumlahSlide(t) === 1 || daftar(t.naskah?.slides).length === 1;
   const schema = obj({
     konsep: str('Penjelasan singkat konsep visual, 1-2 kalimat'),
     slides: arr(
@@ -727,8 +792,10 @@ Tata letak yang tersedia (website akan merender otomatis, harga & foto produk di
 - produk: 1 produk dengan foto besar & harga
 - daftar: 2-3 produk dengan harga
 - hitung_mundur: sisa hari sampai PO ditutup
-- ajakan: ajakan pesan lewat link (slide terakhir)
-
+- ajakan: ajakan pesan lewat link (slide terakhir)${kupon ? ' + kotak kupon kode referal otomatis' : ''}
+- poster: SATU poster lengkap — headline, PO tutup, 3-4 foto produk + harga, keunggulan (tanpa ongkir, barang asli, QRIS), ${kupon ? 'kotak kupon kode referal, ' : ''}cara pesan & link. produk_ids diisi 3-4 id.
+${teksKupon(kupon)}
+${n1 ? 'Konten ini 1 POSTER: buat TEPAT 1 slide dengan tata_letak "poster".\n' : ''}
 Aturan: jumlah slide sama dengan naskah. Variasikan tema_warna agar tidak monoton. Ringkas teks naskah agar muat (judul maks 40, isi maks 120 karakter) tanpa mengubah fakta. Jangan menulis harga di teks karena harga sudah ditampilkan otomatis oleh tata letak produk/daftar.
 
 Naskah Sekar:
@@ -744,24 +811,38 @@ ${teksProduk(terpilih)}${t.status === 'revisi' || t.catatan_revisi ? `\n\nCatata
   );
   // Rapikan hasil agar aman dirender.
   const idValid = new Set(terpilih.map((p) => p.id));
-  return {
-    konsep: potong(hasil.konsep, 300),
-    slides: daftar<Record<string, unknown>>(hasil.slides).slice(0, 6).map((s) => ({
-      tata_letak: TATA_LETAK.includes(String(s.tata_letak)) ? s.tata_letak : 'sampul',
-      tema_warna: ['navy', 'emas', 'krem'].includes(String(s.tema_warna)) ? s.tema_warna : 'navy',
-      judul: potong(s.judul, 60),
-      isi: potong(s.isi, 160),
-      badge: potong(s.badge, 24),
-      produk_ids: angka(s.produk_ids).filter((id) => idValid.has(id)).slice(0, 3),
-      emoji: potong(s.emoji, 8),
-    })),
-  };
+  let slides = daftar<Record<string, unknown>>(hasil.slides).slice(0, 6).map((s) => ({
+    tata_letak: TATA_LETAK.includes(String(s.tata_letak)) ? String(s.tata_letak) : 'sampul',
+    tema_warna: ['navy', 'emas', 'krem'].includes(String(s.tema_warna)) ? s.tema_warna : 'navy',
+    judul: potong(s.judul, 60),
+    isi: potong(s.isi, 160),
+    badge: potong(s.badge, 24),
+    produk_ids: angka(s.produk_ids).filter((id) => idValid.has(id)).slice(0, 4),
+    emoji: potong(s.emoji, 8),
+  }));
+  if (n1) {
+    // Poster tunggal: paksa 1 slide "poster" berisi produk pilihan Bima.
+    const s = slides.find((x) => x.tata_letak === 'poster') ?? slides[0];
+    slides = [
+      {
+        tata_letak: 'poster',
+        tema_warna: s?.tema_warna ?? 'navy',
+        judul: s?.judul || potong(daftar<Record<string, unknown>>(t.naskah?.slides)[0]?.judul, 60) || 'Oleh-Oleh Asli dari UAE',
+        isi: s?.isi ?? '',
+        badge: s?.badge ?? '',
+        produk_ids: s?.produk_ids.length ? s.produk_ids : t.produk_ids.filter((id) => idValid.has(id)).slice(0, 4),
+        emoji: s?.emoji ?? '',
+      },
+    ];
+  }
+  // Kupon diambil dari database (bukan dari AI) agar kode & persennya pasti benar.
+  return { konsep: potong(hasil.konsep, 300), slides, kupon: kupon ?? null };
 }
 
 // ---------------------------------------------------------
 // 4) LARAS — Admin Sosmed: jadwal & persiapan posting
 // ---------------------------------------------------------
-async function buatJadwal(t: Tugas, tutup: Date | null) {
+async function buatJadwal(t: Tugas, tutup: Date | null, kupon: KodeAktif | null) {
   const schema = obj({
     tanggal_tayang: str('YYYY-MM-DD'),
     jam_tayang: str('HH:MM WIB'),
@@ -774,7 +855,8 @@ async function buatJadwal(t: Tugas, tutup: Date | null) {
   const isi = `Siapkan publikasi IG Story ini. Rencana awal: ${t.tanggal_tayang} pukul ${t.jam_tayang} WIB (boleh disesuaikan jika ada alasan kuat, tetap di hari yang sama).
 Tema: ${t.tema}
 Naskah: ${JSON.stringify(t.naskah)}
-Desain: ${JSON.stringify(t.desain)}
+Desain: ${JSON.stringify(t.desain)}${teksKupon(kupon)}${kupon ? `
+Link stiker otomatis memakai link referal (?ref=${kupon.kode}) sehingga kode langsung terpasang di checkout. Template balasan DM wajib menyebut kode ${kupon.kode}.` : ""}
 
 Pemilik akan mengunggah sendiri lewat Instagram / Meta Business Suite, jadi buat checklist yang praktis (urutan slide, stiker link di slide terakhir, stiker interaktif, simpan ke Highlight bila cocok). Template balasan DM harus mengarahkan ke website untuk memesan dan tidak boleh menjanjikan hal di luar fakta usaha.`;
   const hasil = await tanyaAi<Record<string, unknown>>(
@@ -809,7 +891,7 @@ function cekHarga(t: Tugas, produk: FaktaProduk[]): string[] {
   return [...new Set(masalah)];
 }
 
-async function periksa(t: Tugas, produk: FaktaProduk[], tutup: Date | null) {
+async function periksa(t: Tugas, produk: FaktaProduk[], tutup: Date | null, kupon: KodeAktif | null) {
   const otomatis = cekHarga(t, produk);
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
   const schema = obj({
@@ -821,7 +903,7 @@ async function periksa(t: Tugas, produk: FaktaProduk[], tutup: Date | null) {
   const isi = `Periksa konten ini sebelum diserahkan ke pemilik untuk disetujui.
 Cek: fakta & harga sesuai data, tidak melanggar aturan, bahasa enak dibaca, ajakan jelas, sesuai brief.
 
-Brief: ${t.tema} — ${t.brief ?? '-'}
+Brief: ${t.tema} — ${t.brief ?? '-'}${teksKupon(kupon)}
 Produk (data resmi):
 ${teksProduk(terpilih)}
 Naskah: ${JSON.stringify(t.naskah)}
@@ -1539,7 +1621,7 @@ async function kerjakan(db: Db, id: string) {
   if (error || !data) throw new Error('Tugas tidak ditemukan');
   const t = data as Tugas;
   t.produk_ids = (t.produk_ids ?? []).map(Number);
-  const { produk, tutup } = await muatToko(db);
+  const [{ produk, tutup }, kupon] = await Promise.all([muatToko(db), kuponTugas(db, t)]);
 
   let ubah: Record<string, unknown>;
   let karyawan: string;
@@ -1547,27 +1629,27 @@ async function kerjakan(db: Db, id: string) {
   switch (t.status) {
     case 'direncanakan':
     case 'revisi': {
-      const naskah = await tulisNaskah(t, produk, tutup);
+      const naskah = await tulisNaskah(t, produk, tutup, kupon);
       ubah = { naskah, status: 'mendesain' };
       karyawan = 'Sekar';
       pesan = `Selesai menulis naskah "${t.tema}"${t.status === 'revisi' ? ' (revisi)' : ''}`;
       break;
     }
     case 'mendesain': {
-      ubah = { desain: await buatDesain(t, produk, tutup), status: 'menjadwalkan' };
+      ubah = { desain: await buatDesain(t, produk, tutup, kupon), status: 'menjadwalkan' };
       karyawan = 'Arka';
       pesan = `Selesai mendesain story "${t.tema}"`;
       break;
     }
     case 'menjadwalkan': {
-      const jadwal = await buatJadwal(t, tutup);
+      const jadwal = await buatJadwal(t, tutup, kupon);
       ubah = { jadwal, tanggal_tayang: jadwal.tanggal_tayang, jam_tayang: jadwal.jam_tayang, status: 'memeriksa' };
       karyawan = 'Laras';
       pesan = `Menjadwalkan "${t.tema}" pada ${jadwal.tanggal_tayang} ${jadwal.jam_tayang} WIB`;
       break;
     }
     case 'memeriksa': {
-      const hasil = await periksa(t, produk, tutup);
+      const hasil = await periksa(t, produk, tutup, kupon);
       ubah = { pemeriksaan: hasil, status: 'menunggu_persetujuan' };
       karyawan = 'Bima';
       pesan = hasil.lolos
@@ -1653,7 +1735,7 @@ Deno.serve(async (req) => {
     if (body.aksi === 'rencana') {
       const jumlah = Math.min(7, Math.max(1, Number(body.jumlah) || 7));
       const mulai = /^\d{4}-\d{2}-\d{2}$/.test(String(body.mulai)) ? String(body.mulai) : hariIniWib();
-      return json(200, { ok: true, ...(await buatRencana(db, jumlah, mulai, potong(body.arahan, 500))) });
+      return json(200, { ok: true, ...(await buatRencana(db, jumlah, mulai, potong(body.arahan, 1500))) });
     }
     if (body.aksi === 'kerjakan') {
       if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });

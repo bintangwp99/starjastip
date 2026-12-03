@@ -33,6 +33,22 @@ export default function KantorAi() {
   const [dipilih, setDipilih] = useState<string | null>(null);
   const [form, setForm] = useState({ jumlah: 3, mulai: besok(), arahan: '' });
   const [rapat, setRapat] = useState(false);
+  const [kodeAktif, setKodeAktif] = useState<string[]>([]);
+  useEffect(() => {
+    supabase
+      .from('kode_referal')
+      .select('kode')
+      .eq('aktif', true)
+      .order('kode')
+      .then(({ data }) => setKodeAktif((data ?? []).map((r: { kode: string }) => r.kode)));
+  }, []);
+  /** Isi arahan siap pakai: 1 poster lengkap untuk setiap kode referal. */
+  const posterReferal = () =>
+    setForm((f) => ({
+      ...f,
+      jumlah: Math.min(7, Math.max(1, kodeAktif.length)),
+      arahan: `Buat 1 POSTER IG Story (1 slide saja) yang berisi semua informasi penting: PO & tanggal tutup, 3-4 produk unggulan beserta harga, tanpa ongkir, barang asli UAE, bayar QRIS, cara pesan, dan link. Buat satu poster untuk SETIAP kode referal: ${kodeAktif.join(', ')}. Semua poster tayang di hari yang sama, produk boleh sama, tapi kode referalnya berbeda di tiap poster dan harus menonjol.`,
+    }));
   // Karyawan yang sedang bekerja + tugasnya (proses berjalan di browser, satu per satu).
   const [kerja, setKerja] = useState<{
     karyawan: string;
@@ -70,7 +86,7 @@ export default function KantorAi() {
     setTab(ruang[nama] ?? 'konten');
   }, []);
   const kirimArahan = useCallback((teks: string) => {
-    setForm((f) => ({ ...f, arahan: teks.slice(0, 500) }));
+    setForm((f) => ({ ...f, arahan: teks.slice(0, 1500) }));
     setTab('konten');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -248,11 +264,11 @@ export default function KantorAi() {
               <h2 className="text-lg font-bold">🗓️ Rapat dengan Bima</h2>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Jumlah story</label>
+                  <label className="label">Jumlah konten</label>
                   <select className="input" value={form.jumlah} onChange={(e) => setForm({ ...form, jumlah: Number(e.target.value) })}>
                     {[1, 2, 3, 4, 5, 6, 7].map((n) => (
                       <option key={n} value={n}>
-                        {n} hari
+                        {n} konten
                       </option>
                     ))}
                   </select>
@@ -263,11 +279,18 @@ export default function KantorAi() {
                 </div>
               </div>
               <div>
-                <label className="label">Arahan (opsional)</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="label">Arahan (opsional)</label>
+                  {kodeAktif.length > 0 && (
+                    <button type="button" className="text-xs font-semibold text-navy underline" onClick={posterReferal}>
+                      🎟️ Isi: poster per kode referal
+                    </button>
+                  )}
+                </div>
                 <textarea
                   className="input"
                   rows={3}
-                  maxLength={500}
+                  maxLength={1500}
                   placeholder="Mis. fokus coklat Dubai, minggu ini gajian, tonjolkan PO mau tutup..."
                   value={form.arahan}
                   onChange={(e) => setForm({ ...form, arahan: e.target.value })}

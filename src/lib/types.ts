@@ -133,7 +133,7 @@ export interface RingkasanPesanan {
 }
 
 // ---------- Kantor AI ----------
-export type TataLetakSlide = 'sampul' | 'produk' | 'daftar' | 'hitung_mundur' | 'ajakan';
+export type TataLetakSlide = 'sampul' | 'produk' | 'daftar' | 'hitung_mundur' | 'ajakan' | 'poster';
 export type TemaWarna = 'navy' | 'emas' | 'krem';
 
 export interface SlideDesain {
@@ -146,6 +146,12 @@ export interface SlideDesain {
   emoji: string;
 }
 
+/** Kode referal yang tampil di story (diambil dari database, bukan dikarang AI). */
+export interface KuponStory {
+  kode: string;
+  diskon_persen: number;
+}
+
 export interface TugasKonten {
   id: string;
   tanggal_tayang: string;
@@ -156,7 +162,11 @@ export interface TugasKonten {
   brief: string | null;
   status: string;
   naskah: { hook: string; slides: { judul: string; isi: string }[]; caption: string; hashtag: string[] } | null;
-  desain: { konsep: string; slides: SlideDesain[] } | null;
+  desain: { konsep: string; slides: SlideDesain[]; kupon?: KuponStory | null } | null;
+  /** Kode referal yang dipromosikan konten ini (opsional). */
+  kode_referal?: string | null;
+  /** 1 = satu poster lengkap; 3-5 = story bersambung. */
+  jumlah_slide?: number | null;
   jadwal: {
     tanggal_tayang: string;
     jam_tayang: string;

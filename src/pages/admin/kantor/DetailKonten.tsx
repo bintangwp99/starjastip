@@ -36,7 +36,9 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
   const [catatan, setCatatan] = useState('');
   const [bukaHapus, setBukaHapus] = useState(false);
 
-  const linkUrl = `${window.location.origin}${t.jadwal?.link_tujuan === 'katalog' ? '/katalog' : '/'}`;
+  // Konten dengan kode referal → link otomatis memasang kode di checkout.
+  const kodeRef = t.desain?.kupon?.kode ?? t.kode_referal ?? null;
+  const linkUrl = `${window.location.origin}${t.jadwal?.link_tujuan === 'katalog' ? '/katalog' : '/'}${kodeRef ? `?ref=${encodeURIComponent(kodeRef)}` : ''}`;
   const slides = t.desain?.slides ?? [];
   const pengerja = PENGERJA[t.status];
 
@@ -71,7 +73,11 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
             {tglTayang(t.tanggal_tayang)} · {t.jam_tayang} WIB · {t.tujuan}
           </p>
           <h2 className="mt-1 text-xl font-bold">{t.tema}</h2>
-          <p className="mt-1 text-sm text-gray-600">{LABEL_STATUS_KONTEN[t.status] ?? t.status}</p>
+          <p className="mt-1 text-sm text-gray-600">
+            {LABEL_STATUS_KONTEN[t.status] ?? t.status}
+            {t.kode_referal && <span className="ml-2 rounded-full bg-emas/20 px-2 py-0.5 text-xs font-bold text-emas-dark">🎟️ {t.kode_referal}</span>}
+            {t.jumlah_slide === 1 && <span className="ml-2 rounded-full bg-navy/10 px-2 py-0.5 text-xs font-bold text-navy">🖼️ 1 poster</span>}
+          </p>
           {t.brief && <p className="mt-2 text-sm text-gray-500">🧑‍💼 Brief Bima: {t.brief}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -149,6 +155,7 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
                       tanggal={t.tanggal_tayang}
                       teksLink={t.jadwal?.teks_stiker_link ?? ''}
                       domain={window.location.host}
+                      kupon={t.desain?.kupon ?? null}
                     />
                   </div>
                 </div>
