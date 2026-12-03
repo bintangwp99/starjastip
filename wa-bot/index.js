@@ -126,7 +126,7 @@ if (BROWSER) log('🌐 Memakai browser:', BROWSER);
 
 const client = new Client({
   authStrategy: new LocalAuth({ dataPath: '.wwebjs_auth' }), // sesi login tersimpan di folder ini — JANGAN dibagikan
-  puppeteer: { headless: true, executablePath: BROWSER, args: ['--no-sandbox', '--disable-setuid-sandbox'] },
+  puppeteer: { headless: true, executablePath: BROWSER, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
 });
 
 client.on('qr', async (qr) => {
