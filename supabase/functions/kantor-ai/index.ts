@@ -1405,7 +1405,9 @@ async function cekBuktiBayar(
   };
   try {
     baca = await tanyaAi(
-      'Peranmu: RANI, Admin Pesanan STARJASTIP. Kamu membaca bukti pembayaran dengan teliti dan jujur. Jangan menebak angka yang tidak terbaca.',
+      `Peranmu: RANI, Admin Pesanan STARJASTIP. Kamu membaca bukti pembayaran dengan teliti dan jujur. Jangan menebak angka yang tidak terbaca.
+PENTING: hari ini ${tglWib(new Date())} WIB — tahun ${new Date().getFullYear()} BUKAN masa depan. Jam di struk bisa berbeda beberapa jam karena zona waktu (WIB/WITA/WIT, atau pembeli sedang di luar negeri seperti UAE GMT+4); itu wajar.
+Tandai mencurigakan HANYA untuk tanda visual nyata pemalsuan (huruf/angka tidak sejajar, font berbeda, bekas tempelan/edit, angka terpotong). Tanggal, jam, dan tahun BUKAN alasan untuk menandai mencurigakan.`,
       'Baca gambar ini. Apakah ini bukti pembayaran? Tulis nominal yang dibayar (bukan saldo, bukan biaya admin), nama penerima/merchant, status, waktu transaksi, dan kode STJ- jika ada di berita transfer.',
       schema,
       'low',
