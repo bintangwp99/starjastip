@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { KARYAWAN_AI } from '../../../config/kantorAi';
 import {
+  JUMLAH_KURSI_RAPAT,
   KURSI_KERJA,
   MEJA_MANAJER,
   MEJA_MEETING,
@@ -439,7 +440,7 @@ function MejaManajer({ ikon, sibuk }: { ikon: string; sibuk: boolean }) {
 function MejaMeeting() {
   const x = keX(MEJA_MEETING.x);
   const z = keZ(MEJA_MEETING.y);
-  const kursi = Array.from({ length: 8 }, (_, i) => SIMPUL_DENAH[`m${i}`]);
+  const kursi = Array.from({ length: JUMLAH_KURSI_RAPAT }, (_, i) => SIMPUL_DENAH[`m${i}`]);
   return (
     <group>
       <group position={[x, 0, z]} scale={[MEJA_MEETING.rx * 0.2, 1, MEJA_MEETING.ry * 0.25]}>

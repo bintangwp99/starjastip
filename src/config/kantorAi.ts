@@ -7,6 +7,7 @@ export const KARYAWAN_AI = [
   { nama: 'Bima', peran: 'Manajer Konten', ikon: '🧑‍💼', tugas: 'Menyusun rencana mingguan & memeriksa hasil akhir' },
   { nama: 'Sekar', peran: 'Penulis Naskah', ikon: '✍️', tugas: 'Menulis naskah story, caption & hashtag' },
   { nama: 'Arka', peran: 'Desainer', ikon: '🎨', tugas: 'Menyusun desain story 1080×1920' },
+  { nama: 'Raka', peran: 'Animator Video', ikon: '🎬', tugas: 'Mengubah konten jadi video promosi MP4' },
   { nama: 'Laras', peran: 'Admin Sosmed', ikon: '📱', tugas: 'Jadwal tayang, stiker & balasan DM' },
   { nama: 'Nadia', peran: 'Customer Service', ikon: '💬', tugas: 'Menyiapkan draf balasan chat pembeli' },
   { nama: 'Dimas', peran: 'Analis', ikon: '📊', tugas: 'Laporan penjualan & saran mingguan' },

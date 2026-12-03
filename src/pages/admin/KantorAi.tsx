@@ -310,7 +310,7 @@ export default function KantorAi() {
                   </button>
                 ))}
               <p className="text-xs text-gray-500">
-                Setiap konten melewati Sekar → Arka → Laras → Bima (±1–2 menit). Biarkan halaman ini terbuka selama tim bekerja.
+                Setiap konten melewati Sekar → Arka → Laras → Bima (±1–2 menit). Setelah didesain, buka kontennya untuk meminta Raka membuat video. Biarkan halaman ini terbuka selama tim bekerja.
               </p>
             </form>
 
@@ -359,6 +359,12 @@ export default function KantorAi() {
               onKerjakan={() => jalankan([terpilih.id])}
               onUbah={(p) => ubah(terpilih.id, p)}
               onHapus={() => hapus(terpilih.id)}
+              onRaka={(b) => {
+                setKerja(b ? { karyawan: 'Raka', tugasId: terpilih.id } : null);
+                if (b) panggilRapat();
+                else setSegarkanModel((n) => n + 1);
+              }}
+              onTugasBaru={(baru) => setTugas((lama) => lama.map((x) => (x.id === baru.id ? baru : x)))}
             />
           )}
         </>

@@ -152,6 +152,24 @@ export interface KuponStory {
   diskon_persen: number;
 }
 
+/** Satu adegan video promosi (skenario dari Raka). */
+export interface AdeganVideo {
+  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup';
+  teks: string;
+  subteks: string;
+  produk_id: number;
+  slide_ke: number;
+  durasi: number; // detik
+  animasi: 'zoom' | 'geser' | 'pop' | 'ketik';
+}
+
+export interface VideoKonten {
+  konsep: string;
+  adegan: AdeganVideo[];
+  kupon: KuponStory | null;
+  dibuat_pada: string;
+}
+
 export interface TugasKonten {
   id: string;
   tanggal_tayang: string;
@@ -167,6 +185,8 @@ export interface TugasKonten {
   kode_referal?: string | null;
   /** 1 = satu poster lengkap; 3-5 = story bersambung. */
   jumlah_slide?: number | null;
+  /** Skenario video promosi buatan Raka (opsional). */
+  video?: VideoKonten | null;
   jadwal: {
     tanggal_tayang: string;
     jam_tayang: string;

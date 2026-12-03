@@ -4,6 +4,7 @@ import StorySlide, { LEBAR_STORY, TINGGI_STORY } from '../../../components/Story
 import { LABEL_STATUS_KONTEN, PENGERJA } from '../../../config/kantorAi';
 import { useToast } from '../../../context/ToastContext';
 import type { Produk, TugasKonten } from '../../../lib/types';
+import PanelVideo from './PanelVideo';
 
 const SKALA = 0.25; // pratinjau 270×480
 
@@ -26,9 +27,12 @@ interface Props {
   onKerjakan: () => void;
   onUbah: (ubah: Partial<TugasKonten>) => Promise<boolean>;
   onHapus: () => void;
+  /** Raka sedang menyusun video (untuk animasi kantor). */
+  onRaka: (sibuk: boolean) => void;
+  onTugasBaru: (t: TugasKonten) => void;
 }
 
-export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, onUbah, onHapus }: Props) {
+export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, onUbah, onHapus, onRaka, onTugasBaru }: Props) {
   const toast = useToast();
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const [mengunduh, setMengunduh] = useState(false);
@@ -166,6 +170,8 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
           <p className="mt-1 text-xs text-gray-500">Harga & foto diambil langsung dari data produk website, bukan dikarang AI.</p>
         </div>
       )}
+
+      <PanelVideo tugas={t} produkMap={produkMap} slideEl={() => refs.current} onSibuk={onRaka} onTugasBaru={onTugasBaru} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         {t.naskah && (

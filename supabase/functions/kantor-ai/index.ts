@@ -1614,6 +1614,104 @@ Peranmu: PUTRI, Riset Tren. Kamu mencari peluang konten & jualan dari momen kale
 }
 
 // ---------------------------------------------------------
+// RAKA — Animator Video: skenario video promosi dari konten yang sudah didesain.
+// AI hanya menyusun urutan adegan & teks; website yang menganimasikan dan
+// merekam MP4 (harga, foto & kode referal diambil dari data, bukan dari AI).
+// ---------------------------------------------------------
+const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup'];
+const ANIMASI = ['zoom', 'geser', 'pop', 'ketik'];
+
+async function buatVideo(db: Db, id: string, arahan: string) {
+  const { data, error } = await db.from('tugas_konten').select('*').eq('id', id).maybeSingle();
+  if (error || !data) throw new Error('Tugas tidak ditemukan');
+  const t = data as Tugas;
+  t.produk_ids = (t.produk_ids ?? []).map(Number);
+  const slides = daftar<Record<string, unknown>>((t.desain as Record<string, unknown> | null)?.slides);
+  if (!slides.length) throw new Error('Konten ini belum didesain Arka, jadi belum bisa dibuat video');
+
+  const [{ produk, tutup }, kupon] = await Promise.all([muatToko(db), kuponTugas(db, t)]);
+  const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
+  const schema = obj({
+    konsep: str('Konsep video 1 kalimat'),
+    adegan: arr(
+      obj({
+        jenis: { type: 'string', enum: JENIS_ADEGAN },
+        teks: str('Teks besar di layar, maks 40 karakter'),
+        subteks: str('Teks kecil, maks 70 karakter, boleh kosong'),
+        produk_id: { type: 'integer', description: 'Untuk jenis "produk": id produk; selain itu 0' },
+        slide_ke: { type: 'integer', description: 'Untuk jenis "slide": nomor slide desain Arka (mulai 1); selain itu 0' },
+        durasi: { type: 'number', description: 'Detik, 1.5 - 4' },
+        animasi: { type: 'string', enum: ANIMASI },
+      }),
+      '5-8 adegan, total 12-20 detik',
+    ),
+  });
+  const isi = `Buat skenario VIDEO promosi IG Story/Reels 9:16 (12-20 detik, tanpa suara — musik ditambahkan pemilik di Instagram) dari konten "${t.tema}".
+
+Jenis adegan yang bisa dianimasikan website:
+- pembuka: hook besar yang bikin berhenti scroll (adegan PERTAMA, 2-3 detik)
+- produk: 1 produk (foto, nama & harga otomatis dari data). Isi produk_id.
+- slide: menampilkan slide desain Arka nomor slide_ke (ada ${slides.length} slide)
+- kupon: kotak kupon kode referal berkedip${kupon ? '' : ' (JANGAN dipakai: konten ini tidak punya kode referal)'}
+- hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
+- penutup: ajakan pesan + link (adegan TERAKHIR)
+Animasi: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka).
+Jangan menulis harga di teks (harga tampil otomatis). Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
+
+Naskah Sekar: ${JSON.stringify(t.naskah)}
+Desain Arka: ${JSON.stringify(slides.map((s, i) => ({ ke: i + 1, tata_letak: s.tata_letak, judul: s.judul })))}
+Produk:
+${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
+
+  const hasil = await tanyaAi<{ konsep: string; adegan: Record<string, unknown>[] }>(
+    `${konteksToko(tutup)}\n\nPeranmu: RAKA, Animator Video. Kamu membuat video promosi pendek yang dinamis, rapi, dan tetap jujur sesuai data.`,
+    isi,
+    schema,
+    'medium',
+  );
+
+  const idValid = new Set(terpilih.map((p) => p.id));
+  const adegan = daftar<Record<string, unknown>>(hasil.adegan)
+    .slice(0, 10)
+    .map((a) => {
+      const jenis = JENIS_ADEGAN.includes(String(a.jenis)) ? String(a.jenis) : 'pembuka';
+      return {
+        jenis,
+        teks: potong(a.teks, 60),
+        subteks: potong(a.subteks, 100),
+        produk_id: idValid.has(Number(a.produk_id)) ? Number(a.produk_id) : jenis === 'produk' ? (terpilih[0]?.id ?? 0) : 0,
+        slide_ke: Math.min(slides.length, Math.max(jenis === 'slide' ? 1 : 0, Math.round(Number(a.slide_ke) || 0))),
+        durasi: Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
+        animasi: ANIMASI.includes(String(a.animasi)) ? String(a.animasi) : 'zoom',
+      };
+    })
+    .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id));
+
+  // Pastikan struktur video selalu lengkap: pembuka → ... → (kupon) → penutup.
+  if (adegan[0]?.jenis !== 'pembuka')
+    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik' });
+  if (!adegan.some((a) => a.jenis === 'produk' || a.jenis === 'slide'))
+    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom' });
+  const tanpaPenutup = adegan.filter((a) => a.jenis !== 'penutup');
+  if (kupon && !tanpaPenutup.some((a) => a.jenis === 'kupon'))
+    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop' });
+  const penutup = adegan.find((a) => a.jenis === 'penutup') ?? {
+    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop',
+  };
+  const video = { konsep: potong(hasil.konsep, 300), adegan: [...tanpaPenutup, penutup].slice(0, 10), kupon: kupon ?? null, dibuat_pada: new Date().toISOString() };
+
+  const { data: baru, error: e2 } = await db.from('tugas_konten').update({ video }).eq('id', id).select('*').maybeSingle();
+  if (e2) throw new Error(`Gagal menyimpan skenario video: ${e2.message}`);
+  const total = video.adegan.reduce((s, a) => s + a.durasi, 0);
+  await db.from('log_kantor_ai').insert({
+    tugas_id: id,
+    karyawan: 'Raka',
+    pesan: `Menyusun video "${t.tema}" (${video.adegan.length} adegan, ±${Math.round(total)} detik) · model: ${modelTerakhir}`,
+  });
+  return baru;
+}
+
+// ---------------------------------------------------------
 // Menjalankan satu langkah berikutnya sesuai status tugas
 // ---------------------------------------------------------
 async function kerjakan(db: Db, id: string) {
@@ -1745,6 +1843,10 @@ Deno.serve(async (req) => {
         await db.from('tugas_konten').update({ error: (e as Error).message }).eq('id', body.tugas_id);
         throw e;
       }
+    }
+    if (body.aksi === 'video') {
+      if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });
+      return json(200, { ok: true, tugas: await buatVideo(db, body.tugas_id, potong(body.arahan, 500)) });
     }
     if (body.aksi === 'balas_chat') {
       const pesan = potong(body.pesan, 2000);

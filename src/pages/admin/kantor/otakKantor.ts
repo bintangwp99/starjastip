@@ -55,7 +55,8 @@ export const ICE = { x: 46, y: 84, rx: 5.75, ry: 4.6 };
 
 const RAPAT_RX = 8.5;
 const RAPAT_RY = 6.5;
-const sudutRapat = (i: number) => Math.PI / 2 + (i * Math.PI) / 4; // 0 = depan, 4 = belakang
+export const JUMLAH_KURSI_RAPAT = 10;
+const sudutRapat = (i: number) => Math.PI / 2 + (i * 2 * Math.PI) / JUMLAH_KURSI_RAPAT; // 0 = depan, 5 = belakang
 
 /** Arah hadap 3D dari titik a ke titik b. */
 export const sudutKe = (a: Titik, b: Titik) => Math.atan2((b.x - a.x) * 0.2, (b.y - a.y) * 0.25);
@@ -89,9 +90,10 @@ const SIMPUL: Record<string, Titik> = {
   s2: { x: 44.5, y: 54 },
   s3: { x: 51.5, y: 54 },
   s4: { x: 58.5, y: 54 },
-  f1: { x: 41, y: 70 },
-  f2: { x: 48, y: 70 },
-  f3: { x: 55, y: 70 },
+  f1: { x: 37.5, y: 70 },
+  f2: { x: 44.5, y: 70 },
+  f3: { x: 51.5, y: 70 },
+  f4: { x: 58.5, y: 70 },
   // tempat singgah
   w1: { x: 40, y: 44 },
   w2: { x: 56, y: 44 },
@@ -115,8 +117,8 @@ for (let i = 0; i < 5; i++) {
   const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
   SIMPUL[`i${i}`] = { x: ICE.x + ICE.rx * Math.cos(a), y: ICE.y + ICE.ry * Math.sin(a) };
 }
-// Lingkar di sekitar meja meeting (r0..r7) & kursinya (m0..m7)
-for (let i = 0; i < 8; i++) {
+// Lingkar di sekitar meja meeting (r0..r9) & kursinya (m0..m9)
+for (let i = 0; i < JUMLAH_KURSI_RAPAT; i++) {
   const a = sudutRapat(i);
   SIMPUL[`r${i}`] = { x: MEJA_MEETING.x + 12 * Math.cos(a), y: MEJA_MEETING.y + 9.5 * Math.sin(a) };
   SIMPUL[`m${i}`] = { x: MEJA_MEETING.x + RAPAT_RX * Math.cos(a), y: MEJA_MEETING.y + RAPAT_RY * Math.sin(a) };
@@ -151,7 +153,8 @@ const SISI: [string, string][] = [
   ['b4', 's4'],
   ['k3', 'f1'],
   ['k4', 'f2'],
-  ['k5', 'f3'],
+  ['k4', 'f3'],
+  ['k5', 'f4'],
   ['b1', 'w1'],
   ['b4', 'w2'],
   ['k7', 'ko1'],
@@ -174,10 +177,10 @@ const SISI: [string, string][] = [
   ['dr', 'ri'],
   ['ri', 'r0'],
   ['ri', 'r1'],
-  ['r5', 'wb'],
+  ['r6', 'wb'],
 ];
-for (let i = 0; i < 8; i++) {
-  SISI.push([`r${i}`, `r${(i + 1) % 8}`]);
+for (let i = 0; i < JUMLAH_KURSI_RAPAT; i++) {
+  SISI.push([`r${i}`, `r${(i + 1) % JUMLAH_KURSI_RAPAT}`]);
   SISI.push([`r${i}`, `m${i}`]);
 }
 
@@ -225,19 +228,21 @@ export const KURSI_KERJA: Record<string, string> = {
   Dimas: 'f1',
   Putri: 'f2',
   Rani: 'f3',
+  Raka: 'f4',
 };
 const KURSI_RAPAT: Record<string, string> = {
-  Bima: 'm4', // kepala rapat, menghadap tim
+  Bima: 'm5', // kepala rapat, menghadap tim
   Laras: 'm1',
   Arka: 'm2',
   Sekar: 'm3',
-  Nadia: 'm5',
-  Dimas: 'm6',
-  Putri: 'm7',
+  Raka: 'm4',
+  Nadia: 'm6',
+  Dimas: 'm7',
+  Putri: 'm8',
   Rani: 'm0',
 };
 /** Simpul untuk menghampiri meja seseorang (berdiri di belakang/dekat kursinya). */
-const DEKAT_KURSI: Record<string, string> = { kb: 'mb', s1: 'b1', s2: 'b2', s3: 'b3', s4: 'b4', f1: 'k3', f2: 'k4', f3: 'k5' };
+const DEKAT_KURSI: Record<string, string> = { kb: 'mb', s1: 'b1', s2: 'b2', s3: 'b3', s4: 'b4', f1: 'k3', f2: 'k4', f3: 'k4', f4: 'k5' };
 
 /** Arah hadap saat tiba di suatu simpul. */
 function sikap(id: string): Pick<Posisi, 'sudut' | 'hadap' | 'belakang'> {
@@ -287,6 +292,7 @@ const OBROLAN: Record<string, string[]> = {
   Nadia: ['Siap bantu, Kak! 💬', 'Balas yang ramah ya', 'Sapa pakai "Kak" 😊'],
   Dimas: ['Cek data dulu... 📈', 'Angka tidak bohong', 'Grafiknya menarik'],
   Putri: ['Momen apa minggu depan? 🔎', 'Catat ide dulu 💡', 'Kalender sudah dicek'],
+  Raka: ['Transisinya harus mulus 🎬', 'Render video dulu...', '15 detik cukup biar nonton sampai habis'],
   Rani: ['Cek pesanan belum bayar 📦', 'Resi sudah dikabari?', 'Pembeli harus tenang'],
 };
 const BALASAN = ['Oke, siap! 👍', 'Boleh, sini lihat 👀', 'Mantap 🔥', 'Nanti aku kabari ya'];
@@ -312,6 +318,7 @@ export const RUPA: Record<string, { kulit: string; rambut: string; baju: string;
   Nadia: { kulit: '#e8b98a', rambut: '#2d1b10', baju: '#8b5cf6', celana: '#475569', hijab: '#6d28d9' },
   Dimas: { kulit: '#b9805a', rambut: '#0f172a', baju: '#0ea5e9', celana: '#1e293b', kacamata: true },
   Putri: { kulit: '#f3c79b', rambut: '#3b2416', baju: '#22c55e', celana: '#334155', hijab: '#15803d' },
+  Raka: { kulit: '#c58c5c', rambut: '#1c1917', baju: '#e11d48', celana: '#1f2937' },
   Rani: { kulit: '#d9a273', rambut: '#2b1a10', baju: '#ef4444', celana: '#3f3f46', hijab: '#b91c1c' },
 };
 
