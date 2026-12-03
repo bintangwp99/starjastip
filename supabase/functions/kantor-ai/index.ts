@@ -1291,6 +1291,7 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
 // merchant QRIS toko. Selain itu → admin cek manual.
 // ---------------------------------------------------------
 const MERCHANT_QRIS = () => Deno.env.get('QRIS_MERCHANT') ?? 'STAR CELL';
+const NMID_QRIS = () => Deno.env.get('QRIS_NMID') ?? 'ID1026493966745';
 const normNo = (v: string) => {
   const d = String(v ?? '').replace(/\D/g, '');
   return d.startsWith('0') ? `62${d.slice(1)}` : d;
@@ -1384,19 +1385,23 @@ async function cekBuktiBayar(
     bukti_bayar: { type: 'boolean', description: 'true jika gambar adalah bukti/struk transfer atau pembayaran QRIS' },
     berhasil: { type: 'boolean', description: 'true jika tertulis berhasil/sukses/success (bukan pending/gagal)' },
     nominal: { type: 'integer', description: 'Jumlah yang dibayar dalam Rupiah tanpa titik (mis. 122000); 0 jika tidak terbaca' },
-    penerima: str('Nama penerima/merchant persis seperti tertulis; kosong jika tidak ada'),
+    penerima: str('Nama MERCHANT/penerima (mis. baris "Merchant Name"/"Nama merchant"/"Penerima"), BUKAN nama aplikasi/acquirer seperti GoPay/DANA/OVO; kosong jika tidak ada'),
+    nmid: str('NMID/Merchant PAN/ID merchant jika tertulis (mis. ID10...); kosong jika tidak ada'),
     waktu: str('Tanggal & jam transaksi seperti tertulis; kosong jika tidak ada'),
     kode_di_gambar: str('Kode berawalan STJ- yang tertulis di gambar (mis. di berita/catatan transfer); kosong jika tidak ada'),
-    catatan: str('Hal mencurigakan (mis. tampak diedit, nominal terpotong); kosong jika tidak ada'),
+    mencurigakan: { type: 'boolean', description: 'true HANYA jika ada tanda nyata gambar diedit/palsu atau angka terpotong' },
+    alasan_curiga: str('Jika mencurigakan: jelaskan singkat; jika tidak: kosong'),
   });
   let baca: {
     bukti_bayar: boolean;
     berhasil: boolean;
     nominal: number;
     penerima: string;
+    nmid: string;
     waktu: string;
     kode_di_gambar: string;
-    catatan: string;
+    mencurigakan: boolean;
+    alasan_curiga: string;
   };
   try {
     baca = await tanyaAi(
@@ -1449,10 +1454,10 @@ async function cekBuktiBayar(
       ? 'nominal di bukti tidak terbaca'
       : selisih !== 0
         ? `nominal ${ringkas} ≠ total ${target.kode} ${formatRp(target.total)} (${selisih > 0 ? 'kurang' : 'lebih'} ${formatRp(Math.abs(selisih))})`
-        : !hurufAngka(baca.penerima).includes(hurufAngka(MERCHANT_QRIS()))
+        : !(hurufAngka(baca.penerima).includes(hurufAngka(MERCHANT_QRIS())) || (!!baca.nmid && hurufAngka(baca.nmid) === hurufAngka(NMID_QRIS())))
           ? `penerima bukan ${MERCHANT_QRIS()} — ${ringkas}`
-          : baca.catatan
-            ? `AI curiga: ${baca.catatan}`
+          : baca.mencurigakan === true
+            ? `AI curiga gambar tidak asli: ${baca.alasan_curiga || '-'}`
             : '';
   if (alasan) return { jenis: 'cek_manual', alasan, pesanan: target, nominal, selisih: nominal && selisih ? selisih : undefined };
 
@@ -1466,6 +1471,7 @@ async function cekBuktiBayar(
       dikonfirmasi_oleh: 'Rani (AI)',
       dikonfirmasi_pada: new Date().toISOString(),
       bukti_bayar_path: msg.media_path,
+      wa_lunas_dikirim_pada: new Date().toISOString(), // Rani sendiri yang mengabari pembeli
       catatan_admin: [lama?.catatan_admin, catatan].filter(Boolean).join('\n'),
     })
     .eq('id', target.id)
@@ -1498,6 +1504,13 @@ async function tanggapiBukti(
   if (!lunas && p) {
     // Simpan bukti di pesanan agar admin tinggal mencocokkan.
     await db.from('pesanan').update({ bukti_bayar_path: (await pesanTerakhirMedia(db, percakapanId)) ?? null }).eq('id', p.id).is('bukti_bayar_path', null);
+    // Alasan cek manual juga ditulis di catatan admin pesanan.
+    const { data: lama } = await db.from('pesanan').select('catatan_admin').eq('id', p.id).maybeSingle();
+    const baris = `🧾 Rani (${tglWib(new Date())} WIB): perlu cek manual — ${b.alasan}`;
+    await db
+      .from('pesanan')
+      .update({ catatan_admin: [lama?.catatan_admin, baris].filter(Boolean).join('\n').slice(-4000) })
+      .eq('id', p.id);
   }
   await db.from('log_kantor_ai').insert({
     karyawan: 'Rani',
@@ -1507,7 +1520,8 @@ async function tanggapiBukti(
   });
 
   let dikirim = false;
-  if (kirim) {
+  // Konfirmasi lunas selalu dikirim Rani (walau Nadia balas otomatis OFF); selain itu ikut setelan.
+  if (kirim || lunas) {
     await kirimWa(db, percakapanId, balasan);
     dikirim = true;
   } else {
@@ -2138,7 +2152,8 @@ Deno.serve(async (req) => {
       const b = await cekBuktiBayar(db, pcb as { id: string; no_wa: string }, m as { wa_message_id: string | null; media_path: string; media_mime: string | null });
       if (!b) return json(200, { ok: true, bukti: 'tanpa_tagihan', alasan: 'Tidak ada pesanan menunggu pembayaran untuk pembeli ini (dan tidak ada kode STJ- di chat)' });
       if (b.jenis === 'bukan_bukti') return json(200, { ok: true, bukti: 'bukan_bukti', alasan: 'Menurut AI, gambar ini bukan bukti pembayaran' });
-      return json(200, { ok: true, ...(await tanggapiBukti(db, m.percakapan_id, m.wa_message_id, b, situs, false)) });
+      // Lunas → Rani langsung mengabari pembeli; cek manual → hanya draf.
+      return json(200, { ok: true, ...(await tanggapiBukti(db, m.percakapan_id, m.wa_message_id, b, situs, b.jenis === 'lunas')) });
     }
     if (body.aksi === 'balas_chat') {
       const pesan = potong(body.pesan, 2000);

@@ -300,6 +300,86 @@ async function cekPesananBaru() {
 }
 setInterval(() => cekPesananBaru().catch((e) => log('⚠️', e.message)), 30_000);
 
+// ---------------------------------------------------------
+// Rani: kabari pembeli "pembayaran terkonfirmasi" saat status pesanan jadi "Sudah dibayar"
+// (dikonfirmasi admin/kasir di website). Yang dilunaskan Rani otomatis sudah dikabari sendiri.
+// Hanya ke pembeli yang chat toko dalam 24 jam terakhir (bot tidak memulai percakapan).
+// ---------------------------------------------------------
+const normNo = (v) => {
+  const d = String(v ?? '').replace(/\D/g, '');
+  return d.startsWith('0') ? `62${d.slice(1)}` : d;
+};
+
+async function cariPercakapanPesanan(p) {
+  // 1) chat yang menyebut kode pesanan (pesan konfirmasi dari website memuat kode)
+  const { data: sebut } = await db
+    .from('pesan_wa')
+    .select('percakapan_id')
+    .eq('arah', 'masuk')
+    .ilike('isi', `%${p.kode}%`)
+    .order('dibuat_pada', { ascending: false })
+    .limit(1);
+  if (sebut?.[0]) return sebut[0].percakapan_id;
+  // 2) chat dari nomor WA pemesan
+  const { data: pc } = await db.from('percakapan_wa').select('id').eq('no_wa', normNo(p.pemesan?.no_wa)).maybeSingle();
+  return pc?.id ?? null;
+}
+
+async function kabariPembayaran() {
+  if (berhenti || statusSekarang !== 'terhubung') return;
+  const { data, error } = await db
+    .from('pesanan')
+    .select('id,kode,total,pemesan(nama,no_wa)')
+    .eq('status', 'dibayar')
+    .is('wa_lunas_dikirim_pada', null)
+    .gte('dikonfirmasi_pada', new Date(Date.now() - 2 * 864e5).toISOString())
+    .limit(10);
+  if (error) {
+    if (!/wa_lunas_dikirim_pada/.test(error.message)) log('⚠️ Cek konfirmasi bayar gagal:', error.message);
+    return; // kolom belum ada → jalankan supabase/bukti-bayar.sql
+  }
+  for (const p of data ?? []) {
+    // Klaim dulu agar tidak terkirim dua kali.
+    const { data: klaim } = await db
+      .from('pesanan')
+      .update({ wa_lunas_dikirim_pada: new Date().toISOString() })
+      .eq('id', p.id)
+      .is('wa_lunas_dikirim_pada', null)
+      .select('id');
+    if (!klaim?.length) continue;
+    const percakapanId = await cariPercakapanPesanan(p);
+    const { data: pc } = percakapanId
+      ? await db.from('percakapan_wa').select('id,terakhir_masuk_pada').eq('id', percakapanId).maybeSingle()
+      : { data: null };
+    const masuk = pc?.terakhir_masuk_pada ? new Date(pc.terakhir_masuk_pada).getTime() : 0;
+    if (!pc || Date.now() - masuk > JENDELA_MS) {
+      log(`ℹ️ ${p.kode} lunas, tapi pembeli belum chat dalam 24 jam — kabari manual dari HP.`);
+      continue;
+    }
+    const nama = String(p.pemesan?.nama ?? '').trim().split(/\s+/)[0];
+    const isi = [
+      `Halo Kak${nama ? ` ${nama}` : ''} 🙏`,
+      `Pembayaran untuk pesanan *${p.kode}* sebesar *${rp(p.total)}* sudah kami konfirmasi ✅ Status pesanan sekarang *Sudah dibayar*.`,
+      '',
+      `Barang akan kami belikan langsung di UAE. Status pesanan bisa dicek kapan saja di ${SITUS}/cek-pesanan 😊`,
+      'Terima kasih sudah belanja di STARJASTIP!',
+    ].join('\n');
+    const sekarang = new Date().toISOString();
+    const { error: e2 } = await db
+      .from('pesan_wa')
+      .insert({ percakapan_id: pc.id, arah: 'keluar', isi, status: 'antri', sumber: 'template', dibuat_pada: sekarang });
+    if (e2) {
+      log('⚠️ Gagal mengantrekan kabar lunas:', e2.message);
+      continue;
+    }
+    await db.from('percakapan_wa').update({ pesan_terakhir: isi.slice(0, 200), terakhir_pada: sekarang }).eq('id', pc.id);
+    await db.from('log_kantor_ai').insert({ karyawan: 'Rani', pesan: `Mengabari pembeli ${p.kode}: pembayaran terkonfirmasi (WA)` });
+    log(`✅ Kabar lunas ${p.kode} masuk antrean`);
+    prosesAntrean();
+  }
+}
+setInterval(() => kabariPembayaran().catch((e) => log('⚠️', e.message)), 20_000);
+
 // Pesan yang Anda kirim dari HP (atau WhatsApp Web lain)
 client.on('message_create', async (msg) => {
   try {
