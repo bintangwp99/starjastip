@@ -1021,10 +1021,12 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
 async function kunciBot(token: string) {
   if (!token) return false;
   if (token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) return true;
-  if (!token.startsWith('sb_secret_')) return false;
-  // Kunci rahasia format baru: buktikan dengan membaca tabel yang dikunci RLS (hanya kunci rahasia yang lolos).
+  // Kunci rahasia format baru (sb_secret_...) atau service_role JWT lama yang berbeda dari env:
+  // buktikan dengan membaca tabel yang dikunci RLS (hanya kunci rahasia asli yang lolos).
+  if (!token.startsWith('sb_secret_') && isiJwt(token).role !== 'service_role') return false;
   const uji = createClient(Deno.env.get('SUPABASE_URL')!, token, { auth: { persistSession: false } });
   const { data, error } = await uji.from('status_wa_bot').select('id').eq('id', 1);
+  if (error) console.error('kunciBot:', error.message);
   return !error && (data?.length ?? 0) === 1;
 }
 

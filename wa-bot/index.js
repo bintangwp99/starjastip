@@ -266,7 +266,7 @@ const riwayatKirim = []; // waktu kirim, untuk batas per jam
 let sibuk = false;
 
 async function prosesAntrean() {
-  if (sibuk || statusSekarang !== 'terhubung') return;
+  if (sibuk || berhenti || statusSekarang !== 'terhubung') return;
   sibuk = true;
   try {
     const { data: antre } = await db.from('pesan_wa').select('id,percakapan_id,isi').eq('status', 'antri').order('dibuat_pada').limit(5);
@@ -319,12 +319,20 @@ async function prosesAntrean() {
 setInterval(prosesAntrean, 3000);
 
 // ---------------------------------------------------------
-process.on('SIGINT', async () => {
+// Berhenti dengan rapi (Ctrl+C di komputer, atau systemctl stop/restart di VPS).
+let berhenti = false;
+async function matikan() {
+  if (berhenti) return;
+  berhenti = true;
   log('Menutup bot...');
-  await setStatus('mati');
+  const paksa = setTimeout(() => process.exit(0), 15_000); // jangan menggantung
+  await setStatus('mati').catch(() => {});
   await client.destroy().catch(() => {});
+  clearTimeout(paksa);
   process.exit(0);
-});
+}
+process.on('SIGINT', matikan);
+process.on('SIGTERM', matikan);
 
 log('🚀 Menyalakan WhatsApp Web...');
 await setStatus('mati', { catatan: 'Menyalakan...' });
