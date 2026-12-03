@@ -63,6 +63,8 @@ echo "Browser: $BROWSER"
 echo "==> 5/7 Kode bot"
 id -u "$PENGGUNA" >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin "$PENGGUNA"
 if [ -d "$FOLDER/.git" ]; then
+  # Folder milik user "wabot", sedangkan script berjalan sebagai root → tandai aman agar git mau jalan.
+  git config --global --get-all safe.directory | grep -qx "$FOLDER" || git config --global --add safe.directory "$FOLDER"
   git -C "$FOLDER" pull --ff-only
 else
   git clone --depth 1 "$REPO" "$FOLDER"
