@@ -266,6 +266,9 @@ export default function FormProduk() {
                   Modal {formatRupiah(harga.hargaModalIdr)} (AED {aed} × {PRICING.KURS_AED_KE_IDR.toLocaleString('id-ID')}) + fee
                   jastip {formatRupiah(harga.feeJastip)}, dibulatkan ke atas Rp{PRICING.PEMBULATAN.toLocaleString('id-ID')}
                 </p>
+                <Link to="/admin/harga" className="mt-1 inline-block text-xs font-semibold text-navy hover:underline">
+                  🧮 Lihat cara hitung lengkap →
+                </Link>
               </>
             ) : (
               <p className="mt-1 text-sm text-gray-500">Isi harga AED untuk melihat harga jual.</p>

@@ -1015,6 +1015,23 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
   const akhir = await pesanTerakhir();
   if (!akhir || akhir.arah !== 'masuk') return { dikirim: false, alasan: 'Chat sudah dibalas' };
 
+  // Ambil alih manusia: pembeli minta admin, atau admin baru membalas sendiri dari HP → Nadia diam.
+  const { data: riwayat } = await db
+    .from('pesan_wa')
+    .select('arah,sumber,isi,dibuat_pada')
+    .eq('percakapan_id', percakapanId)
+    .order('dibuat_pada', { ascending: false })
+    .limit(30);
+  const sekarang = Date.now();
+  const baris = daftar<{ arah: string; sumber: string | null; isi: string | null; dibuat_pada: string }>(riwayat);
+  const dalam = (iso: string, jam: number) => sekarang - new Date(iso).getTime() < jam * 3600_000;
+  if (baris.some((m) => m.arah === 'masuk' && dalam(m.dibuat_pada, 24) && MINTA_ADMIN.test(m.isi ?? ''))) {
+    return { dikirim: false, alasan: 'Pembeli minta bicara dengan admin — balas manual' };
+  }
+  if (baris.some((m) => m.arah === 'keluar' && m.sumber === 'aplikasi' && dalam(m.dibuat_pada, 2))) {
+    return { dikirim: false, alasan: 'Admin sedang menangani chat ini (membalas dari HP < 2 jam lalu)' };
+  }
+
   const pc = await drafWa(db, percakapanId, situs);
   const { data: info } = await db.from('percakapan_wa').select('nama').eq('id', percakapanId).maybeSingle();
   const siapa = (info?.nama as string) || 'pembeli';
@@ -1043,6 +1060,9 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
   });
   return { dikirim: true };
 }
+
+/** Pembeli menulis kata "admin" (mis. "ADMIN", "mau ngobrol sama admin") → ditangani manusia. */
+const MINTA_ADMIN = new RegExp(String.raw`(^|[^a-z])admin([^a-z]|$)`, 'i');
 
 /** Bot wa-bot memanggil fungsi ini dengan service role / secret key Supabase. */
 async function kunciBot(token: string) {

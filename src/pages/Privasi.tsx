@@ -22,15 +22,17 @@ const POIN: { judul: string; isi: string[] }[] = [
   {
     judul: 'Pihak yang membantu kami',
     isi: [
-      'WhatsApp Business Platform (Meta) untuk mengirim & menerima pesan WhatsApp.',
+      'WhatsApp untuk mengirim & menerima pesan. Pesan diproses oleh sistem kami di server pribadi (VPS) yang terhubung ke WhatsApp toko.',
       'Supabase untuk penyimpanan database website.',
-      'Layanan AI (melalui OpenRouter) untuk membantu menyusun draf balasan chat. Yang dikirim hanya isi percakapan; nomor telepon & email di dalam pesan disamarkan, dan nama/alamat Anda tidak dikirim. Setiap balasan diperiksa dan dikirim oleh admin, bukan otomatis oleh AI.',
+      'Layanan AI (melalui OpenRouter) untuk menyusun balasan chat. Yang dikirim ke layanan AI hanya isi percakapan; nomor telepon & email di dalam pesan disamarkan, dan nama/alamat Anda tidak dikirim.',
+      'Sebagian pertanyaan umum (produk, harga, cara pesan) dapat DIBALAS OTOMATIS oleh asisten AI kami, "Nadia", berdasarkan data resmi di website. Admin memantau percakapan dan dapat mengambil alih kapan saja. Jika jawaban terasa keliru atau Anda ingin bicara dengan admin, cukup balas "ADMIN".',
     ],
   },
   {
     judul: 'Penyimpanan & keamanan',
     isi: [
-      'Data hanya dapat diakses admin yang login dengan verifikasi dua langkah.',
+      'Data hanya dapat diakses admin & staf toko yang login dengan verifikasi dua langkah (Google Authenticator).',
+      'Saat ada pesanan baru, ringkasan pesanan (kode, nama, kota, total) dikirim sebagai notifikasi internal ke WhatsApp toko sendiri.',
       'Data pesanan disimpan selama diperlukan untuk keperluan transaksi dan pembukuan.',
     ],
   },

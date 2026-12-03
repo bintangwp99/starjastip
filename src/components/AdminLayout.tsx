@@ -10,6 +10,7 @@ const MENU = [
   { ke: '/admin/referal', teks: 'Referal & Komisi', end: false, hanyaAdmin: false },
   { ke: '/admin/rekap', teks: 'Rekap Belanja', end: false, hanyaAdmin: true },
   { ke: '/admin/produk', teks: 'Produk', end: false, hanyaAdmin: true },
+  { ke: '/admin/harga', teks: '🧮 Rincian Harga', end: false, hanyaAdmin: true },
   { ke: '/admin/staf', teks: 'Staf', end: false, hanyaAdmin: true },
 ];
 

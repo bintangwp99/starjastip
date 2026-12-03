@@ -35,6 +35,9 @@ if (!URL_DB || !KUNCI) {
 const JENDELA_MS = Number(process.env.JENDELA_JAM || 24) * 3600_000;
 const JEDA_MS = Math.max(3, Number(process.env.JEDA_DETIK || 5)) * 1000;
 const MAKS_PER_JAM = Math.max(1, Number(process.env.MAKS_PER_JAM || 40));
+// Notifikasi pesanan baru: dikirim ke nomor ini (pisahkan koma). Kosong = ke chat "diri sendiri" nomor toko.
+const NOTIF_KE = (process.env.NOTIF_KE || '').split(',').map((n) => n.replace(/\D/g, '')).filter(Boolean);
+const SITUS = (process.env.SITUS || 'https://starjastip.bintangwahyu9.workers.dev').replace(/\/$/, '');
 // Mode balas otomatis: tunggu pembeli selesai mengetik (beberapa pesan beruntun) sebelum Nadia membalas.
 const TUNDA_OTOMATIS_MS = Math.max(3, Number(process.env.TUNDA_OTOMATIS_DETIK || 8)) * 1000;
 
@@ -219,10 +222,53 @@ async function balasOtomatis(percakapanId) {
   if (hasil.dikirim) prosesAntrean(); // kirim sekarang, tanpa menunggu putaran antrean berikutnya
 }
 
+// ---------------------------------------------------------
+// Notifikasi pesanan baru ke WhatsApp pemilik (bukan ke pembeli)
+// ---------------------------------------------------------
+const notifTerkirim = new Set(); // isi notifikasi yang baru dikirim (agar tidak tercatat di Kotak Masuk)
+let pesananTerakhir = new Date().toISOString(); // hanya pesanan yang masuk setelah bot menyala
+const rp = (n) => 'Rp' + Number(n || 0).toLocaleString('id-ID');
+
+async function cekPesananBaru() {
+  if (berhenti || statusSekarang !== 'terhubung') return;
+  const { data, error } = await db
+    .from('pesanan')
+    .select('id,kode,total,diskon,kode_referal,dibuat_pada,pemesan(nama,kota),item_pesanan(nama_produk,qty)')
+    .gt('dibuat_pada', pesananTerakhir)
+    .order('dibuat_pada')
+    .limit(10);
+  if (error) return log('⚠️ Cek pesanan baru gagal:', error.message);
+  for (const p of data ?? []) {
+    pesananTerakhir = p.dibuat_pada;
+    const item = (p.item_pesanan ?? []).map((i) => `• ${i.nama_produk} ×${i.qty}`).join('\n');
+    const teks = [
+      `🛒 *Pesanan baru ${p.kode}*`,
+      `${p.pemesan?.nama ?? '-'} · ${p.pemesan?.kota ?? '-'}`,
+      item,
+      `Total: *${rp(p.total)}*${p.kode_referal ? ` (kode ${p.kode_referal}, diskon ${rp(p.diskon)})` : ''}`,
+      'Status: menunggu pembayaran',
+      `${SITUS}/admin/pesanan/${p.id}`,
+    ].join('\n');
+    const tujuan = NOTIF_KE.length ? NOTIF_KE.map((n) => `${n}@c.us`) : [client.info.wid._serialized];
+    for (const t of tujuan) {
+      try {
+        notifTerkirim.add(teks);
+        setTimeout(() => notifTerkirim.delete(teks), 60_000);
+        await client.sendMessage(t, teks);
+        log(`🔔 Notifikasi pesanan ${p.kode} terkirim`);
+      } catch (e) {
+        log('⚠️ Notifikasi pesanan gagal:', e.message);
+      }
+    }
+  }
+}
+setInterval(() => cekPesananBaru().catch((e) => log('⚠️', e.message)), 30_000);
+
 // Pesan yang Anda kirim dari HP (atau WhatsApp Web lain)
 client.on('message_create', async (msg) => {
   try {
     if (!msg.fromMe || !chatPribadi(msg.to)) return;
+    if (msg.to === client.info?.wid?._serialized || notifTerkirim.has(msg.body)) return; // notifikasi internal, bukan chat pembeli
     const antre = sedangDikirim.get(msg.to);
     if (antre?.has(msg.body)) return; // dikirim bot sendiri — dicatat oleh pemroses antrean
     const { nomor } = await identitas(msg, msg.to);

@@ -17,6 +17,7 @@ import Syarat from './pages/Syarat';
 // Halaman admin dimuat terpisah — pembeli tidak perlu mengunduh kodenya.
 const DaftarPesanan = lazy(() => import('./pages/admin/DaftarPesanan'));
 const DaftarProduk = lazy(() => import('./pages/admin/DaftarProduk'));
+const RincianHarga = lazy(() => import('./pages/admin/RincianHarga'));
 const DetailPesanan = lazy(() => import('./pages/admin/DetailPesanan'));
 const FormProduk = lazy(() => import('./pages/admin/FormProduk'));
 const Invoice = lazy(() => import('./pages/admin/Invoice'));
@@ -80,6 +81,7 @@ export default function App() {
             {/* Khusus admin */}
             <Route element={<HanyaAdmin />}>
               <Route path="rekap" element={<RekapBelanja />} />
+              <Route path="harga" element={<RincianHarga />} />
               <Route path="produk" element={<DaftarProduk />} />
               <Route path="produk/baru" element={<FormProduk key="baru" />} />
               <Route path="produk/:id" element={<FormProduk />} />
