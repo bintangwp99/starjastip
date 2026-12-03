@@ -22,7 +22,7 @@ function rentang(p: Periode): { p_dari: string | null; p_sampai: string | null }
 
 const linkReferal = (kode: string) => `${window.location.origin}/?ref=${kode}`;
 
-const FORM_AWAL = { kode: '', nama_pemilik: '', staf_id: '', diskon_persen: '5', komisi_persen: '5', aktif: true };
+const FORM_AWAL = { kode: '', nama_pemilik: '', staf_id: '', diskon_persen: '5', komisi_persen: '7', aktif: true };
 type FormKode = typeof FORM_AWAL;
 
 function Kartu({ label, nilai, warna = 'text-navy' }: { label: string; nilai: string; warna?: string }) {
