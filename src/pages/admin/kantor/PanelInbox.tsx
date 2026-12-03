@@ -242,6 +242,24 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
     bawah.current?.scrollIntoView({ block: 'end' });
   }, [pesan.length, pilih]);
 
+  // Rani mengecek (ulang) gambar bukti bayar; hasilnya jadi draf + status pesanan berubah jika cocok.
+  const [cekBukti, setCekBukti] = useState<number | null>(null);
+  async function mintaCekBukti(p: PesanWa) {
+    setCekBukti(p.id);
+    onSibuk(true);
+    const { data, error } = await panggilFungsi<{ bukti: string; alasan: string | null; kode: string | null }>('kantor-ai', {
+      aksi: 'cek_bukti',
+      pesan_id: p.id,
+      situs: window.location.origin,
+    });
+    onSibuk(false);
+    setCekBukti(null);
+    if (error || !data) return toast(`Rani: ${error ?? 'gagal mengecek bukti'}`, 'error');
+    if (data.bukti === 'lunas') toast(`✅ ${data.kode} LUNAS — status diubah ke "Sudah dibayar". Draf terima kasih siap dikirim.`);
+    else toast(`🧾 Perlu dicek manual: ${data.alasan ?? '-'}`, 'error');
+    muatDaftar();
+  }
+
   const mintaDraf = useCallback(
     async (id: string) => {
       setMenyusun(true);
@@ -383,6 +401,16 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
                     }`}
                   >
                     {p.media_path && <GambarWa path={p.media_path} />}
+                    {p.media_path && p.arah === 'masuk' && (
+                      <button
+                        type="button"
+                        className="mb-1 block rounded-full bg-emas/20 px-3 py-1 text-xs font-semibold text-navy hover:bg-emas/40 disabled:opacity-60"
+                        onClick={() => mintaCekBukti(p)}
+                        disabled={cekBukti !== null}
+                      >
+                        {cekBukti === p.id ? 'Rani sedang mengecek...' : '🧾 Minta Rani cek bukti bayar'}
+                      </button>
+                    )}
                     {p.media_path ? p.isi.replace(/^\[Gambar\]\s*/, '') : p.isi}
                     <span
                       className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${p.arah === 'keluar' ? 'text-white/70' : 'text-gray-400'}`}

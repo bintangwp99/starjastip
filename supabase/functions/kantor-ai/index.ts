@@ -1366,9 +1366,16 @@ async function cekBuktiBayar(
     .map(kePesanan);
   if (!kode && !tagihanNomor.length) return null; // tidak ada tagihan → perlakukan seperti gambar biasa
 
+  // Pesanan dari kode di chat dicari SEBELUM membaca gambar, agar tetap tertaut walau AI gagal.
+  const cariKode = async (k: string) => {
+    const { data: pk } = await db.from('pesanan').select('id,kode,total,status,pemesan(nama,no_wa)').eq('kode', k).maybeSingle();
+    return pk ? kePesanan(pk as Record<string, any>) : null;
+  };
+  const pesananKode = kode ? await cariKode(kode) : null;
+
   // 3) Baca gambar dengan AI (model yang bisa melihat gambar).
   const { data: file, error } = await db.storage.from('wa-media').download(msg.media_path);
-  const cadangan = tagihanNomor[0] ?? null;
+  const cadangan = pesananKode ?? tagihanNomor[0] ?? null;
   if (error || !file) return { jenis: 'cek_manual', alasan: 'gambar bukti tidak bisa dibuka', pesanan: cadangan, nominal: 0 };
   if (file.size > 5 * 1024 * 1024) return { jenis: 'cek_manual', alasan: 'gambar terlalu besar untuk dicek AI', pesanan: cadangan, nominal: 0 };
   const dataUri = `data:${msg.media_mime || 'image/jpeg'};base64,${keBase64(await file.arrayBuffer())}`;
@@ -1403,7 +1410,8 @@ async function cekBuktiBayar(
     return { jenis: 'cek_manual', alasan: `AI belum bisa membaca gambar: ${(e as Error).message}`, pesanan: cadangan, nominal: 0 };
   }
   if (!baca.bukti_bayar) return { jenis: 'bukan_bukti' };
-  kode ??= String(baca.kode_di_gambar ?? '').toUpperCase().match(POLA_KODE)?.[0];
+  const kodeGambar = kode ? undefined : String(baca.kode_di_gambar ?? '').toUpperCase().match(POLA_KODE)?.[0];
+  kode ??= kodeGambar;
 
   const nominal = Math.round(Number(baca.nominal) || 0);
   const ringkas = `Rp${nominal.toLocaleString('id-ID')} ke "${baca.penerima || '-'}" (${baca.waktu || 'waktu tidak terbaca'})`;
@@ -1412,9 +1420,8 @@ async function cekBuktiBayar(
   let target: PesananTunggu | null = null;
   if (kode) {
     // Pembeli menyebut kode → HANYA pesanan itu yang dibandingkan (tidak menebak pesanan lain).
-    const { data: pk } = await db.from('pesanan').select('id,kode,total,status,pemesan(nama,no_wa)').eq('kode', kode).maybeSingle();
-    if (!pk) return { jenis: 'cek_manual', alasan: `kode pesanan ${kode} tidak ditemukan — ${ringkas}`, pesanan: cadangan, nominal };
-    target = kePesanan(pk as Record<string, any>);
+    target = kodeGambar ? await cariKode(kodeGambar) : pesananKode;
+    if (!target) return { jenis: 'cek_manual', alasan: `kode pesanan ${kode} tidak ditemukan — ${ringkas}`, pesanan: tagihanNomor[0] ?? null, nominal };
   } else {
     const cocok = tagihanNomor.filter((p) => p.total === nominal);
     if (cocok.length > 1)
@@ -1513,7 +1520,7 @@ async function tanggapiBukti(
   const notif = lunas
     ? `💰 *Pembayaran diterima otomatis*\n${p!.kode} · ${p!.nama} · ${formatRp(b.nominal)}\nStatus → Sudah dibayar. Cocokkan dengan mutasi QRIS sebelum belanja.\n${situs}/admin/pesanan/${p!.id}`
     : `🧾 *Bukti bayar perlu dicek manual*\n${p ? `${p.kode} · ${p.nama} · total ${formatRp(p.total)}\n` : ''}Alasan: ${b.alasan}${p ? `\n${situs}/admin/pesanan/${p.id}` : ''}`;
-  return { dikirim, bukti: b.jenis, notif };
+  return { dikirim, bukti: b.jenis, notif, alasan: b.jenis === 'lunas' ? null : b.alasan, kode: p?.kode ?? null };
 }
 
 async function pesanTerakhirMedia(db: Db, percakapanId: string) {
@@ -2118,6 +2125,20 @@ Deno.serve(async (req) => {
     if (body.aksi === 'video') {
       if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });
       return json(200, { ok: true, tugas: await buatVideo(db, body.tugas_id, potong(body.arahan, 500)) });
+    }
+    if (body.aksi === 'cek_bukti') {
+      // Staf meminta Rani mengecek (ulang) satu gambar di Kotak Masuk. Balasan dijadikan DRAF, tidak langsung dikirim.
+      const id = Number(body.pesan_id);
+      if (!Number.isInteger(id)) return json(400, { error: 'pesan_id wajib' });
+      const { data: m } = await db.from('pesan_wa').select('percakapan_id,wa_message_id,media_path,media_mime,arah').eq('id', id).maybeSingle();
+      if (!m?.media_path || m.arah !== 'masuk') return json(400, { error: 'Pesan ini bukan gambar dari pembeli' });
+      const { data: pcb } = await db.from('percakapan_wa').select('id,no_wa').eq('id', m.percakapan_id).maybeSingle();
+      if (!pcb) return json(404, { error: 'Percakapan tidak ditemukan' });
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.bintangwahyu9.workers.dev';
+      const b = await cekBuktiBayar(db, pcb as { id: string; no_wa: string }, m as { wa_message_id: string | null; media_path: string; media_mime: string | null });
+      if (!b) return json(200, { ok: true, bukti: 'tanpa_tagihan', alasan: 'Tidak ada pesanan menunggu pembayaran untuk pembeli ini (dan tidak ada kode STJ- di chat)' });
+      if (b.jenis === 'bukan_bukti') return json(200, { ok: true, bukti: 'bukan_bukti', alasan: 'Menurut AI, gambar ini bukan bukti pembayaran' });
+      return json(200, { ok: true, ...(await tanggapiBukti(db, m.percakapan_id, m.wa_message_id, b, situs, false)) });
     }
     if (body.aksi === 'balas_chat') {
       const pesan = potong(body.pesan, 2000);
