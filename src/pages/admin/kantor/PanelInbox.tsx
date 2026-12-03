@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
 import { pesanError, supabase } from '../../../lib/supabase';
@@ -40,6 +41,7 @@ interface StatusBot {
 /** Status bot whatsapp-web.js (jika dipakai): terhubung / perlu scan QR / mati. */
 function StatusBotWa({ onOtomatis }: { onOtomatis: (aktif: boolean) => void }) {
   const toast = useToast();
+  const { peran } = useAuth();
   const [st, setSt] = useState<StatusBot | null>(null);
   const [mengubah, setMengubah] = useState(false);
   useEffect(() => {
@@ -108,7 +110,8 @@ function StatusBotWa({ onOtomatis }: { onOtomatis: (aktif: boolean) => void }) {
           <button
             type="button"
             onClick={ubahOtomatis}
-            disabled={mengubah}
+            disabled={mengubah || peran !== 'admin'}
+            title={peran !== 'admin' ? 'Hanya admin yang bisa mengubah' : undefined}
             className={`${otomatis ? 'btn-utama' : 'btn-garis'} text-sm`}
             aria-pressed={otomatis}
           >

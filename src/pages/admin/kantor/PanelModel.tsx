@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
 import { formatTanggal } from '../../../lib/util';
@@ -29,6 +30,7 @@ const jam = (iso: string) => new Date(iso).toLocaleTimeString('id-ID', { timeZon
 /** Panel status model AI OpenRouter: mana yang siap, mana yang sedang istirahat. */
 export default function PanelModel({ segarkanKe }: { segarkanKe: number }) {
   const toast = useToast();
+  const { peran } = useAuth();
   const [lap, setLap] = useState<Laporan | null>(null);
   const [memuat, setMemuat] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,9 +69,11 @@ export default function PanelModel({ segarkanKe }: { segarkanKe: number }) {
           <button className="btn-halus" onClick={muat} disabled={memuat}>
             {memuat ? 'Mengecek...' : '🔄 Cek ulang'}
           </button>
-          <button className="btn-halus" onClick={reset} disabled={memuat}>
-            Reset istirahat
-          </button>
+          {peran === 'admin' && (
+            <button className="btn-halus" onClick={reset} disabled={memuat}>
+              Reset istirahat
+            </button>
+          )}
         </div>
       </div>
 

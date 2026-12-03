@@ -73,8 +73,10 @@ export default function App() {
             {/* Admin & kasir */}
             <Route index element={<DaftarPesanan />} />
             <Route path="pesanan/:id" element={<DetailPesanan />} />
-            {/* Admin: kelola semua kode. Kasir: lihat komisi sendiri. */}
+            {/* Admin: kelola semua kode. Kasir: lihat semua kode & komisi (tanpa laba toko). */}
             <Route path="referal" element={<Referal />} />
+            {/* Kasir boleh memakai Kantor AI; setelan tertentu khusus admin */}
+            <Route path="kantor-ai" element={<KantorAi />} />
             {/* Khusus admin */}
             <Route element={<HanyaAdmin />}>
               <Route path="rekap" element={<RekapBelanja />} />
@@ -82,7 +84,6 @@ export default function App() {
               <Route path="produk/baru" element={<FormProduk key="baru" />} />
               <Route path="produk/:id" element={<FormProduk />} />
               <Route path="staf" element={<KelolaStaf />} />
-              <Route path="kantor-ai" element={<KantorAi />} />
             </Route>
           </Route>
         </Route>

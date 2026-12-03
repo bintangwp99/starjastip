@@ -140,9 +140,9 @@ export default function Referal() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{adalahAdmin ? 'Referal & Komisi' : 'Komisi Saya'}</h1>
+          <h1 className="text-2xl font-bold">Referal & Komisi</h1>
           <p className="mt-1 text-sm text-gray-600">
-            Dihitung dari pesanan yang <b>sudah dibayar</b> (status Dibayar s/d Selesai). Komisi = {adalahAdmin ? 'komisi % × (subtotal − diskon)' : 'persentase dari belanja pembeli yang memakai kode Anda'}.
+            Dihitung dari pesanan yang <b>sudah dibayar</b> (status Dibayar s/d Selesai). Komisi = komisi % × (subtotal − diskon).
           </p>
         </div>
         <select className="input w-auto" value={periode} onChange={(e) => setPeriode(e.target.value as Periode)}>
@@ -161,7 +161,7 @@ export default function Referal() {
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kartu label="Omzet (sudah dibayar)" nilai={formatRupiah(total.omzet)} />
             <Kartu label="Diskon diberikan" nilai={formatRupiah(total.diskon)} warna="text-amber-700" />
-            <Kartu label={adalahAdmin ? 'Komisi untuk referal' : 'Komisi Anda'} nilai={formatRupiah(total.komisi)} warna="text-green-700" />
+            <Kartu label="Komisi untuk referal" nilai={formatRupiah(total.komisi)} warna="text-green-700" />
             {adalahAdmin && <Kartu label="Laba bersih toko" nilai={formatRupiah(total.laba)} warna="text-emas-dark" />}
           </div>
 
@@ -169,7 +169,7 @@ export default function Referal() {
             <h2 className="mb-3 text-lg font-bold">Rekap per Kode</h2>
             {rekap.length === 0 ? (
               <p className="text-sm text-gray-500">
-                {adalahAdmin ? 'Belum ada kode referal.' : 'Belum ada kode referal yang terhubung ke akun Anda. Hubungi admin.'}
+                Belum ada kode referal.
               </p>
             ) : (
               <table className="w-full min-w-[640px] text-sm">
@@ -215,7 +215,7 @@ export default function Referal() {
 
           <section className="kartu mt-6 p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold">{adalahAdmin ? 'Daftar Kode Referal' : 'Kode & Link Anda'}</h2>
+              <h2 className="text-lg font-bold">Daftar Kode Referal</h2>
               {adalahAdmin && (
                 <button
                   className="btn-utama"

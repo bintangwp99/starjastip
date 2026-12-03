@@ -1494,7 +1494,9 @@ Deno.serve(async (req) => {
   if (errUser || !u.user) return json(401, { error: 'Sesi tidak valid, silakan login ulang' });
   if (isiJwt(token).aal !== 'aal2') return json(403, { error: 'Wajib verifikasi Google Authenticator' });
   const { data: saya } = await db.from('staf').select('peran').eq('user_id', u.user.id).maybeSingle();
-  if (saya?.peran !== 'admin') return json(403, { error: 'Hanya admin yang boleh memakai Kantor AI' });
+  // Admin & kasir boleh memakai Kantor AI; setelan (reset model) khusus admin.
+  if (saya?.peran !== 'admin' && saya?.peran !== 'kasir') return json(403, { error: 'Hanya staf yang boleh memakai Kantor AI' });
+  const adalahAdmin = saya?.peran === 'admin';
 
   let body: Record<string, unknown>;
   try {
@@ -1509,6 +1511,7 @@ Deno.serve(async (req) => {
       return json(200, { ok: true, ...(await laporanModel(Deno.env.get('OPENROUTER_API_KEY'))) });
     }
     if (body.aksi === 'reset_model') {
+      if (!adalahAdmin) return json(403, { error: 'Reset model khusus admin' });
       await db.from('status_model_ai').delete().neq('model', '');
       return json(200, { ok: true });
     }
