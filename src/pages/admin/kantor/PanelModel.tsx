@@ -19,6 +19,7 @@ interface ModelAi {
 
 interface Laporan {
   kunci_terpasang: boolean;
+  penyedia?: { id: string; label: string; kunci: string; aktif: boolean }[];
   akun: { tier_gratis: boolean | null; pemakaian: number | null; sisa_limit: number | null } | null;
   kuota_gratis_habis: boolean;
   kuota_reset: string | null;
@@ -89,7 +90,7 @@ export default function PanelModel({ segarkanKe }: { segarkanKe: number }) {
               </p>
             </div>
             <div className={`rounded-xl p-3 ${lap.kuota_gratis_habis ? 'bg-red-50' : 'bg-green-50'}`}>
-              <p className="text-xs text-gray-500">Kuota harian model gratis</p>
+              <p className="text-xs text-gray-500">Kuota harian gratis OpenRouter</p>
               <p className={`font-bold ${lap.kuota_gratis_habis ? 'text-red-700' : 'text-green-700'}`}>
                 {lap.kuota_gratis_habis ? `Habis — reset ${lap.kuota_reset ? jam(lap.kuota_reset) : '07:00'} WIB` : 'Masih tersedia'}
               </p>
@@ -101,6 +102,17 @@ export default function PanelModel({ segarkanKe }: { segarkanKe: number }) {
               </p>
             </div>
           </div>
+
+          {lap.penyedia && (
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              {lap.penyedia.map((p) => (
+                <span key={p.id} className={`rounded-full px-3 py-1 ${p.aktif ? 'bg-green-50 text-green-800' : 'bg-gray-100 text-gray-500'}`}>
+                  {p.aktif ? '✅' : '➕'} {p.label}
+                  {!p.aktif && <> — isi Secret <code>{p.kunci}</code> untuk menambah model gratis</>}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
@@ -143,8 +155,9 @@ export default function PanelModel({ segarkanKe }: { segarkanKe: number }) {
             </button>
           ) : null}
           <p className="mt-3 text-xs text-gray-500">
-            Jika satu model kena limit atau error, tim AI otomatis pindah ke model berikutnya. Daftar model gratis diperbarui dari OpenRouter
-            setiap jam. Kuota harian gratis berlaku untuk seluruh akun OpenRouter (semua model gratis), direset pukul 07:00 WIB.
+            Jika satu model kena limit atau error, tim AI otomatis pindah ke model berikutnya. Daftar model diperbarui setiap jam. Kuota gratis
+            OpenRouter hanya 50 permintaan/hari (1.000/hari jika akun pernah top up minimal $10), direset pukul 07:00 WIB. Gemini & Groq punya
+            kuota gratis sendiri, jadi menambah key mereka membuat tim AI jauh lebih jarang berhenti.
           </p>
         </>
       )}

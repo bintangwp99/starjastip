@@ -24,7 +24,7 @@ const POIN: { judul: string; isi: string[] }[] = [
     isi: [
       'WhatsApp untuk mengirim & menerima pesan. Pesan diproses oleh sistem kami di server pribadi (VPS) yang terhubung ke WhatsApp toko.',
       'Supabase untuk penyimpanan database website.',
-      'Layanan AI (melalui OpenRouter) untuk menyusun balasan chat. Yang dikirim ke layanan AI hanya isi percakapan; nomor telepon & email di dalam pesan disamarkan, dan nama/alamat Anda tidak dikirim.',
+      'Layanan AI (OpenRouter, Google Gemini, atau Groq) untuk menyusun balasan chat. Yang dikirim ke layanan AI hanya isi percakapan; nomor telepon & email di dalam pesan disamarkan, dan nama/alamat Anda tidak dikirim.',
       'Sebagian pertanyaan umum (produk, harga, cara pesan) dapat DIBALAS OTOMATIS oleh asisten AI kami, "Nadia", berdasarkan data resmi di website. Admin memantau percakapan dan dapat mengambil alih kapan saja. Jika jawaban terasa keliru atau Anda ingin bicara dengan admin, cukup balas "ADMIN".',
     ],
   },
