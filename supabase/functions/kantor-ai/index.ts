@@ -994,8 +994,9 @@ async function kirimWa(db: Db, percakapanId: string, isi: string) {
 
 /**
  * Mode "Nadia balas otomatis" (dipicu bot wa-bot setelah pembeli selesai mengetik).
- * Dikirim langsung HANYA jika aman: pesan teks biasa, bukan keluhan, harga cocok dengan data
- * website, dan AI tidak menandai "perlu admin". Selain itu draf ditinggal untuk dicek admin.
+ * Dikirim langsung, termasuk keluhan & yang ditandai "perlu admin" (atas izin pemilik; dicatat di log
+ * agar ditindaklanjuti). Hanya ditahan jadi draf bila harga tidak cocok dengan data website
+ * atau pembeli mengirim gambar/suara/file (AI tidak bisa melihat isinya).
  */
 async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
   const { data: setel } = await db.from('status_wa_bot').select('balas_otomatis').eq('id', 1).maybeSingle();
@@ -1024,7 +1025,8 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
     return { dikirim: false, alasan };
   };
   if (akhir.tipe && akhir.tipe !== 'chat') return tinggalkan('pembeli mengirim gambar/suara/file');
-  if (pc.draf_perlu_admin) return tinggalkan(pc.draf_catatan || 'perlu dicek admin');
+  const peringatan = (pc.draf_peringatan as string[] | null) ?? [];
+  if (peringatan.some((p) => p.startsWith('Harga'))) return tinggalkan('harga tidak cocok dengan data website');
   if (!pc.draf) return tinggalkan('draf kosong');
 
   // Selama AI menyusun, mungkin pembeli chat lagi atau admin sudah membalas dari HP → jangan kirim draf basi.
@@ -1033,7 +1035,12 @@ async function balasOtomatis(db: Db, percakapanId: string, situs: string) {
     return { dikirim: false, alasan: 'Ada pesan baru, draf dilewati' };
 
   await kirimWa(db, percakapanId, pc.draf as string);
-  await db.from('log_kantor_ai').insert({ karyawan: 'Nadia', pesan: `Membalas otomatis chat WA dari ${siapa}` });
+  await db.from('log_kantor_ai').insert({
+    karyawan: 'Nadia',
+    pesan: pc.draf_perlu_admin
+      ? `Membalas otomatis chat WA dari ${siapa} — PERLU DITINDAKLANJUTI: ${pc.draf_catatan || pc.draf_niat}`
+      : `Membalas otomatis chat WA dari ${siapa}`,
+  });
   return { dikirim: true };
 }
 
@@ -1474,7 +1481,7 @@ Deno.serve(async (req) => {
     try {
       return json(200, {
         ok: true,
-        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? Deno.env.get('SITE_URL') ?? 'https://starjastip.pages.dev')),
+        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? Deno.env.get('SITE_URL') ?? 'https://starjastip.bintangwahyu9.workers.dev')),
       });
     } catch (e) {
       console.error(e);
@@ -1523,7 +1530,7 @@ Deno.serve(async (req) => {
       const pesan = potong(body.pesan, 2000);
       if (pesan.length < 2) return json(400, { error: 'Tempel pesan pembeli terlebih dahulu' });
       const kode = potong(body.kode_pesanan, 20).toUpperCase();
-      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.pages.dev';
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.bintangwahyu9.workers.dev';
       return json(200, { ok: true, balasan: await balasChat(db, pesan, /^STJ-\d{6}-[A-Z0-9]{4}$/.test(kode) ? kode : '', situs) });
     }
     if (body.aksi === 'laporan') {
@@ -1533,7 +1540,7 @@ Deno.serve(async (req) => {
     }
     if (body.aksi === 'wa_draf') {
       if (typeof body.percakapan_id !== 'string') return json(400, { error: 'percakapan_id wajib' });
-      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.pages.dev';
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.bintangwahyu9.workers.dev';
       return json(200, { ok: true, percakapan: await drafWa(db, body.percakapan_id, situs) });
     }
     if (body.aksi === 'wa_kirim') {

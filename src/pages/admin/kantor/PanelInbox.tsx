@@ -116,7 +116,7 @@ function StatusBotWa({ onOtomatis }: { onOtomatis: (aktif: boolean) => void }) {
           </button>
           <p className="mt-2 text-xs opacity-80">
             {otomatis
-              ? 'Nadia langsung membalas chat teks beberapa detik setelah pembeli selesai mengetik. Keluhan, gambar/suara, kode pesanan tidak ditemukan, atau harga yang tidak cocok tetap jadi draf untuk Anda cek.'
+              ? 'Nadia langsung membalas chat teks beberapa detik setelah pembeli selesai mengetik. Keluhan juga dibalas langsung (tercatat di log untuk ditindaklanjuti). Hanya harga yang tidak cocok dengan website atau kiriman gambar/suara/file yang tetap jadi draf.'
               : 'Nadia hanya menyiapkan draf; balasan terkirim setelah Anda klik Kirim.'}
           </p>
         </div>
