@@ -36,7 +36,7 @@ const JENDELA_MS = Number(process.env.JENDELA_JAM || 24) * 3600_000;
 const JEDA_MS = Math.max(3, Number(process.env.JEDA_DETIK || 5)) * 1000;
 const MAKS_PER_JAM = Math.max(1, Number(process.env.MAKS_PER_JAM || 40));
 // Mode balas otomatis: tunggu pembeli selesai mengetik (beberapa pesan beruntun) sebelum Nadia membalas.
-const TUNDA_OTOMATIS_MS = Math.max(5, Number(process.env.TUNDA_OTOMATIS_DETIK || 20)) * 1000;
+const TUNDA_OTOMATIS_MS = Math.max(3, Number(process.env.TUNDA_OTOMATIS_DETIK || 8)) * 1000;
 
 const db = createClient(URL_DB, KUNCI, { auth: { persistSession: false } });
 const log = (...a) => console.log(new Date().toLocaleTimeString('id-ID'), ...a);
@@ -216,6 +216,7 @@ async function balasOtomatis(percakapanId) {
   const hasil = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(hasil.error || `HTTP ${res.status}`);
   log(hasil.dikirim ? '🤖 Nadia membalas otomatis (masuk antrean)' : `🤖 Nadia tidak membalas otomatis: ${hasil.alasan}`);
+  if (hasil.dikirim) prosesAntrean(); // kirim sekarang, tanpa menunggu putaran antrean berikutnya
 }
 
 // Pesan yang Anda kirim dari HP (atau WhatsApp Web lain)
@@ -298,7 +299,7 @@ async function prosesAntrean() {
         const chat = await client.getChatById(chatId);
         await chat.sendSeen().catch(() => {});
         await chat.sendStateTyping().catch(() => {});
-        await tidur(1500 + Math.min(6000, m.isi.length * 35) + Math.random() * 1500);
+        await tidur(800 + Math.min(2500, m.isi.length * 15) + Math.random() * 700);
         if (!sedangDikirim.has(chatId)) sedangDikirim.set(chatId, new Set());
         sedangDikirim.get(chatId).add(m.isi);
         const terkirim = await client.sendMessage(chatId, m.isi);

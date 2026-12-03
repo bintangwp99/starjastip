@@ -276,6 +276,26 @@ type HasilCoba =
   | { ok: true; hasil: unknown; dipakai: string }
   | { ok: false; pesan: string; istirahatMenit: number; kuotaAkun?: boolean; fatal?: boolean };
 
+/** Model gratis kadang "macet" mengulang kalimat/paragraf yang sama — buang ulangannya. */
+function buangUlangan(teks: string) {
+  const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const dilihat = new Set<string>();
+  const unik = (k: string) => {
+    const n = norm(k);
+    if (n.length < 12) return true; // terlalu pendek untuk dianggap ulangan
+    if (dilihat.has(n)) return false;
+    dilihat.add(n);
+    return true;
+  };
+  // Kalimat dipisah hanya pada . ! ? yang diikuti spasi — URL & "Rp407.000" tidak terpotong.
+  const rapikanBaris = (baris: string) => baris.split(/(?<=[.!?])[ \t]+/).filter(unik).join(' ').trimEnd();
+  return teks
+    .split(/\n{2,}/)
+    .map((par) => par.split('\n').map(rapikanBaris).filter(Boolean).join('\n').trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 /** Coba SATU model (maks. 2 kali jika jawabannya rusak). */
 async function cobaModel(model: string, apiKey: string, sistem: string, isi: string, schema: Record<string, unknown>): Promise<HasilCoba> {
   let pakaiFormat = true;
@@ -833,7 +853,7 @@ Peranmu: NADIA, Customer Service. Kamu menyiapkan DRAF balasan chat pembeli; pem
     'low',
   );
 
-  const balasan = potong(hasil.balasan, 1500);
+  const balasan = buangUlangan(potong(hasil.balasan, 1500));
   if (!balasan) throw new Error('Nadia belum berhasil menyusun balasan, coba lagi');
   const asing = rupiahAsing(balasan, bolehRp);
   const peringatan = asing.map((r) => `Harga "${r}" tidak cocok dengan data website — cek sebelum dikirim`);

@@ -38,7 +38,7 @@ interface StatusBot {
 }
 
 /** Status bot whatsapp-web.js (jika dipakai): terhubung / perlu scan QR / mati. */
-function StatusBotWa() {
+function StatusBotWa({ onOtomatis }: { onOtomatis: (aktif: boolean) => void }) {
   const toast = useToast();
   const [st, setSt] = useState<StatusBot | null>(null);
   const [mengubah, setMengubah] = useState(false);
@@ -46,7 +46,10 @@ function StatusBotWa() {
     let aktif = true;
     const muat = async () => {
       const { data } = await supabase.from('status_wa_bot').select('*').eq('id', 1).maybeSingle();
-      if (aktif) setSt((data as StatusBot) ?? null);
+      if (aktif) {
+        setSt((data as StatusBot) ?? null);
+        onOtomatis((data as StatusBot | null)?.balas_otomatis === true);
+      }
     };
     muat();
     const t = setInterval(muat, 10_000);
@@ -54,7 +57,7 @@ function StatusBotWa() {
       aktif = false;
       clearInterval(t);
     };
-  }, []);
+  }, [onOtomatis]);
   if (!st) return null; // tabel/bot belum dipakai (jalur resmi)
   const otomatis = st.balas_otomatis === true;
   async function ubahOtomatis() {
@@ -70,6 +73,7 @@ function StatusBotWa() {
       return;
     }
     setSt({ ...st, balas_otomatis: !otomatis });
+    onOtomatis(!otomatis);
     toast(!otomatis ? 'Nadia sekarang membalas chat WA otomatis' : 'Balas otomatis dimatikan — Nadia hanya menyiapkan draf');
   }
   const hidup = Date.now() - new Date(st.diperbarui_pada).getTime() < 90_000;
@@ -112,7 +116,7 @@ function StatusBotWa() {
           </button>
           <p className="mt-2 text-xs opacity-80">
             {otomatis
-              ? 'Nadia langsung membalas chat teks ±20 detik setelah pembeli selesai mengetik. Keluhan, gambar/suara, kode pesanan tidak ditemukan, atau harga yang tidak cocok tetap jadi draf untuk Anda cek.'
+              ? 'Nadia langsung membalas chat teks beberapa detik setelah pembeli selesai mengetik. Keluhan, gambar/suara, kode pesanan tidak ditemukan, atau harga yang tidak cocok tetap jadi draf untuk Anda cek.'
               : 'Nadia hanya menyiapkan draf; balasan terkirim setelah Anda klik Kirim.'}
           </p>
         </div>
@@ -133,6 +137,7 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
   const [menyusun, setMenyusun] = useState(false);
   const [mengirim, setMengirim] = useState(false);
   const [cari, setCari] = useState('');
+  const [otomatisOn, setOtomatisOn] = useState(false);
   const bawah = useRef<HTMLDivElement>(null);
   const sudahMinta = useRef(new Set<string>()); // cegah draf otomatis berulang untuk pesan yang sama
 
@@ -223,9 +228,11 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
     if (!pc || !terakhir || terakhir.percakapan_id !== pc.id || terakhir.arah !== 'masuk' || menyusun) return;
     const kunci = terakhir.wa_message_id ?? String(terakhir.id);
     if (pc.draf_untuk === terakhir.wa_message_id || sudahMinta.current.has(kunci) || sisaJendela(pc) <= 0) return;
+    // Mode otomatis ON: Nadia di server sedang menanganinya — jangan berebut kuota AI untuk chat yang baru masuk.
+    if (otomatisOn && Date.now() - new Date(terakhir.dibuat_pada).getTime() < 3 * 60_000) return;
     sudahMinta.current.add(kunci);
     mintaDraf(pc.id);
-  }, [pc, terakhir, menyusun, mintaDraf]);
+  }, [pc, terakhir, menyusun, mintaDraf, otomatisOn]);
 
   async function kirim() {
     if (!pc || !teks.trim()) return;
@@ -263,7 +270,7 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
 
   return (
     <>
-      <StatusBotWa />
+      <StatusBotWa onOtomatis={setOtomatisOn} />
       <div className="kartu grid overflow-hidden md:grid-cols-[300px_1fr]" style={{ minHeight: 520 }}>
         {/* Daftar percakapan */}
         <aside className={`border-r ${pilih ? 'hidden md:block' : ''}`}>
