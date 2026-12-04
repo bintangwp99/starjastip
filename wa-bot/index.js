@@ -3,7 +3,9 @@
 //
 // ⚠️ whatsapp-web.js bukan API resmi WhatsApp. Pemakaian otomatis dapat membuat
 //    nomor diblokir. Bot ini sengaja dibatasi agar seperti admin manusia:
-//    - TIDAK pernah memulai chat / broadcast; hanya membalas pembeli yang chat duluan
+//    - TIDAK pernah broadcast; hanya membalas pembeli yang chat duluan — kecuali pengingat bayar
+//      otomatis (5 mnt/3 jam/24 jam/48 jam) ke pembeli yang punya pesanan belum dibayar
+//      (matikan dengan PENGINGAT_OTOMATIS=mati di .env)
 //    - balasan dikirim karena admin menekan "Kirim" di Kantor AI, ATAU oleh Nadia jika
 //      mode "balas otomatis" dinyalakan (hanya chat teks yang aman; sisanya tetap menunggu admin)
 //    - jeda acak + status "mengetik", batas pesan per jam
@@ -380,6 +382,114 @@ async function kabariPembayaran() {
 }
 setInterval(() => kabariPembayaran().catch((e) => log('⚠️', e.message)), 20_000);
 
+// ---------------------------------------------------------
+// Rani: pengingat bayar OTOMATIS (tanpa persetujuan admin) untuk pesanan "menunggu pembayaran":
+//   5 menit → info pembayaran, 3 jam → pengingat ramah, 24 jam → pengingat ke-2,
+//   48 jam → konfirmasi terakhir (12 jam kemudian admin meninjau pembatalan di Kantor AI).
+// Hanya tahap terbaru yang dikirim (tidak menumpuk), tiap tahap sekali (tabel pengingat_pesanan).
+// Dilewati jika pembeli sudah mengirim bukti bayar yang sedang dicek manual.
+// ---------------------------------------------------------
+const MENIT = 60_000;
+const TAHAP_BAYAR = [
+  { jenis: 'bayar_akhir', mulai: 48 * 60 * MENIT },
+  { jenis: 'bayar_2', mulai: 24 * 60 * MENIT },
+  { jenis: 'bayar_1', mulai: 3 * 60 * MENIT },
+  { jenis: 'bayar_0', mulai: 5 * MENIT },
+];
+const PENGINGAT_AKTIF = process.env.PENGINGAT_OTOMATIS !== 'mati';
+
+function teksPengingat(jenis, p) {
+  const nama = String(p.pemesan?.nama ?? '').trim().split(/\s+/)[0];
+  const sapa = `Halo Kak${nama ? ` ${nama}` : ''}`;
+  const total = rp(p.total);
+  switch (jenis) {
+    case 'bayar_0':
+      return `${sapa} 👋 Terima kasih sudah pesan di STARJASTIP!\n\nPesanan *${p.kode}* totalnya *${total}*. Pembayaran lewat QRIS (bisa dari semua m-banking & e-wallet):\n${SITUS}/qris.png\n\nSetelah bayar, kirim foto/screenshot bukti bayar di chat ini ya — langsung kami cek 🙏`;
+    case 'bayar_1':
+      return `${sapa} 😊 Pesanan *${p.kode}* (total ${total}) masih menunggu pembayaran.\n\nQRIS: ${SITUS}/qris.png\nSetelah bayar, mohon kirim bukti transfer di sini ya 🙏`;
+    case 'bayar_2':
+      return `${sapa}, kami ingatkan lagi ya 😊\n\nPesanan *${p.kode}* (total ${total}) belum kami terima pembayarannya. Kalau ada kendala atau mau ubah pesanan, kabari kami saja ya Kak.\n\nQRIS: ${SITUS}/qris.png`;
+    case 'bayar_akhir':
+      return `${sapa}, pesanan *${p.kode}* (total ${total}) sudah lewat 2×24 jam belum dibayar.\n\nSesuai ketentuan, pesanan akan kami batalkan jika belum ada pembayaran dalam 12 jam ke depan. Kalau Kakak masih berminat, silakan bayar atau balas chat ini ya 🙏`;
+  }
+  return null;
+}
+
+/** Percakapan untuk pesanan; jika pembeli belum pernah chat, dibuat dari nomor WA di pesanan. */
+async function percakapanUntukPesanan(p) {
+  const ada = await cariPercakapanPesanan(p);
+  if (ada) return ada;
+  const no = normNo(p.pemesan?.no_wa);
+  if (!no) return null;
+  const { data, error } = await db
+    .from('percakapan_wa')
+    .upsert({ no_wa: no, nama: p.pemesan?.nama ?? null }, { onConflict: 'no_wa' })
+    .select('id')
+    .single();
+  if (error) {
+    log('⚠️ Gagal membuat percakapan pengingat:', error.message);
+    return null;
+  }
+  return data.id;
+}
+
+async function kirimPengingatBayar() {
+  if (!PENGINGAT_AKTIF || berhenti || statusSekarang !== 'terhubung') return;
+  const sekarang = Date.now();
+  const { data: daftarPesanan, error } = await db
+    .from('pesanan')
+    .select('id,kode,total,dibuat_pada,bukti_bayar_path,pemesan(nama,no_wa)')
+    .eq('status', 'menunggu_pembayaran')
+    .gte('dibuat_pada', new Date(sekarang - 72 * 60 * MENIT).toISOString())
+    .lte('dibuat_pada', new Date(sekarang - 5 * MENIT).toISOString())
+    .order('dibuat_pada')
+    .limit(50);
+  if (error) return log('⚠️ Cek pengingat bayar gagal:', error.message);
+  if (!daftarPesanan?.length) return;
+  const { data: catatan } = await db
+    .from('pengingat_pesanan')
+    .select('pesanan_id,jenis')
+    .in('pesanan_id', daftarPesanan.map((p) => p.id));
+  const sudah = new Set((catatan ?? []).map((c) => `${c.pesanan_id}|${c.jenis}`));
+
+  for (const p of daftarPesanan) {
+    if (p.bukti_bayar_path) continue; // bukti sudah masuk, sedang dicek admin — jangan ditagih
+    const umur = sekarang - new Date(p.dibuat_pada).getTime();
+    const tahap = TAHAP_BAYAR.find((t) => umur >= t.mulai);
+    if (!tahap || sudah.has(`${p.id}|${tahap.jenis}`)) continue;
+    // Tahap lebih lanjut yang sudah terkirim (mis. dicatat manual) → jangan mundur.
+    const urutan = TAHAP_BAYAR.map((t) => t.jenis);
+    if (urutan.slice(0, urutan.indexOf(tahap.jenis)).some((j) => sudah.has(`${p.id}|${j}`))) continue;
+
+    const isi = teksPengingat(tahap.jenis, p);
+    const percakapanId = await percakapanUntukPesanan(p);
+    if (!isi || !percakapanId) {
+      log(`ℹ️ ${p.kode}: nomor WA pembeli tidak ada — pengingat dilewati.`);
+      continue;
+    }
+    // Catat dulu (cegah terkirim dua kali), baru antrekan.
+    const { error: e1 } = await db.from('pengingat_pesanan').insert({ pesanan_id: p.id, jenis: tahap.jenis });
+    if (e1) {
+      log('⚠️ Gagal mencatat pengingat:', e1.message);
+      continue;
+    }
+    const waktuKini = new Date().toISOString();
+    const { error: e2 } = await db
+      .from('pesan_wa')
+      .insert({ percakapan_id: percakapanId, arah: 'keluar', isi, status: 'antri', sumber: 'pengingat', dibuat_pada: waktuKini });
+    if (e2) {
+      log('⚠️ Gagal mengantrekan pengingat:', e2.message);
+      await db.from('pengingat_pesanan').delete().eq('pesanan_id', p.id).eq('jenis', tahap.jenis);
+      continue;
+    }
+    await db.from('percakapan_wa').update({ pesan_terakhir: isi.slice(0, 200), terakhir_pada: waktuKini }).eq('id', percakapanId);
+    await db.from('log_kantor_ai').insert({ karyawan: 'Rani', pesan: `Pengingat bayar otomatis (${tahap.jenis}) ke ${p.kode}` });
+    log(`⏰ Pengingat ${tahap.jenis} ${p.kode} masuk antrean`);
+  }
+  prosesAntrean();
+}
+setInterval(() => kirimPengingatBayar().catch((e) => log('⚠️', e.message)), 60_000);
+
 // Pesan yang Anda kirim dari HP (atau WhatsApp Web lain)
 client.on('message_create', async (msg) => {
   try {
@@ -432,7 +542,7 @@ async function prosesAntrean() {
   if (sibuk || berhenti || statusSekarang !== 'terhubung') return;
   sibuk = true;
   try {
-    const { data: antre } = await db.from('pesan_wa').select('id,percakapan_id,isi').eq('status', 'antri').order('dibuat_pada').limit(5);
+    const { data: antre } = await db.from('pesan_wa').select('id,percakapan_id,isi,sumber').eq('status', 'antri').order('dibuat_pada').limit(5);
     for (const m of antre ?? []) {
       // Klaim pesan (cegah terkirim dua kali)
       const { data: klaim } = await db.from('pesan_wa').update({ status: 'mengirim' }).eq('id', m.id).eq('status', 'antri').select('id');
@@ -442,7 +552,8 @@ async function prosesAntrean() {
       const { data: pc } = await db.from('percakapan_wa').select('no_wa,wa_chat_id,terakhir_masuk_pada').eq('id', m.percakapan_id).single();
       // Pengaman: hanya membalas pembeli yang baru saja chat — bot tidak memulai percakapan.
       const masuk = pc?.terakhir_masuk_pada ? new Date(pc.terakhir_masuk_pada).getTime() : 0;
-      if (Date.now() - masuk > JENDELA_MS) {
+      // Pengingat bayar boleh ke pembeli yang punya pesanan aktif walau belum chat 24 jam terakhir.
+      if (m.sumber !== 'pengingat' && Date.now() - masuk > JENDELA_MS) {
         await gagal(`Tidak dikirim: pembeli belum chat dalam ${JENDELA_MS / 3600_000} jam terakhir (pengaman anti-blokir).`);
         continue;
       }
@@ -472,6 +583,7 @@ async function prosesAntrean() {
       } catch (e) {
         await gagal(String(e.message || e).slice(0, 300));
         log('❌ Gagal kirim:', e.message);
+        if (m.sumber === 'pengingat') kirimNotifPemilik(`⚠️ Pengingat bayar ke ${pc?.no_wa ?? '-'} gagal terkirim: ${e.message}`);
       }
       await tidur(JEDA_MS + Math.random() * 2000);
     }

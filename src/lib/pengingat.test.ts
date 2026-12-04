@@ -58,6 +58,16 @@ describe('Rani — pengingat pesanan', () => {
     expect(t.pesan).toContain('5 Januari 2027');
   });
 
+  it('mode otomatis: pengingat bayar hanya muncul jika bot telat ≥30 menit', () => {
+    const t = (p: PesananRani[]) =>
+      susunTugasRani(p, [], SEKARANG, 'https://contoh.test', null, null, true).map((x) => [x.pesanan.id, x.jenis]);
+    expect(t([ps('1', 'menunggu_pembayaran', 0.05), ps('2', 'menunggu_pembayaran', 3.2), ps('3', 'menunggu_pembayaran', 24.2)])).toEqual([]);
+    expect(t([ps('1', 'menunggu_pembayaran', 1), ps('2', 'menunggu_pembayaran', 4)])).toEqual([
+      ['2', 'bayar_1'],
+      ['1', 'bayar_0'],
+    ]);
+  });
+
   it('dibayar & dibatalkan tidak perlu dikabari Rani', () => {
     expect(susun([ps('1', 'dibayar', 10), ps('2', 'dibatalkan', 60)])).toHaveLength(0);
   });

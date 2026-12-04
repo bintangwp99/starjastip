@@ -1,12 +1,13 @@
 // =========================================================
 // RANI — Admin Pesanan (tanpa AI).
 // Menentukan pesanan mana yang perlu dikabari lewat WA hari ini,
-// dari aturan tetap + template pesan. Admin yang menekan kirim.
+// dari aturan tetap + template pesan. Pengingat bayar dikirim otomatis oleh bot WA;
+// kabar status & ulasan tetap admin yang menekan kirim.
 // =========================================================
 import { NAMA_TOKO } from '../config/toko';
 import { formatRupiah } from './harga';
 
-export type JenisPengingat = 'bayar_1' | 'bayar_2' | 'bayar_akhir' | 'tinjau_batal' | 'kabar_dibelikan' | 'kabar_dikirim' | 'minta_ulasan';
+export type JenisPengingat = 'bayar_0' | 'bayar_1' | 'bayar_2' | 'bayar_akhir' | 'tinjau_batal' | 'kabar_dibelikan' | 'kabar_dikirim' | 'minta_ulasan';
 
 export interface PesananRani {
   id: string;
@@ -35,6 +36,7 @@ export interface TugasRani {
 const JAM = 3600_000;
 
 export const LABEL_JENIS: Record<JenisPengingat, string> = {
+  bayar_0: 'Info pembayaran (5 menit)',
   bayar_1: 'Pengingat bayar (ramah)',
   bayar_2: 'Pengingat bayar ke-2',
   bayar_akhir: 'Konfirmasi terakhir sebelum dibatalkan',
@@ -49,6 +51,7 @@ const PRIORITAS: Record<JenisPengingat, number> = {
   bayar_akhir: 2,
   bayar_2: 3,
   bayar_1: 4,
+  bayar_0: 4,
   kabar_dikirim: 5,
   kabar_dibelikan: 6,
   minta_ulasan: 7,
@@ -60,6 +63,7 @@ export function templatePesan(jenis: JenisPengingat, p: PesananRani, situs: stri
   const cek = `${situs}/cek-pesanan`;
   const total = formatRupiah(p.total);
   switch (jenis) {
+    case 'bayar_0':
     case 'bayar_1':
       return `${sapa(p)} 👋 Terima kasih sudah pesan di ${NAMA_TOKO}!\n\nPesanan *${p.kode}* (total ${total}) masih menunggu pembayaran. Pembayaran bisa lewat QRIS (semua m-banking & e-wallet) — kalau perlu, QR-nya kami kirim di chat ini ya.\n\nSetelah bayar, mohon kirim bukti transfer di sini 🙏`;
     case 'bayar_2':
@@ -85,6 +89,8 @@ export function susunTugasRani(
   situs: string,
   poTutup: Date | null,
   poTutupTeks: string | null,
+  /** true = pengingat bayar dikirim otomatis oleh bot WA; panel hanya menampilkannya jika bot telat ≥30 menit. */
+  bayarOtomatis = false,
 ): TugasRani[] {
   const now = sekarang.getTime();
   const terkirim = new Map<string, number>(); // `${id}|${jenis}` → waktu kirim
@@ -107,14 +113,20 @@ export function susunTugasRani(
     const sejakUbahHari = (now - new Date(p.diperbarui_pada).getTime()) / (24 * JAM);
     switch (p.status) {
       case 'menunggu_pembayaran': {
+        // Mode otomatis: beri bot 30 menit untuk mengirim sebelum muncul sebagai tugas manual.
+        const telat = (mulaiJam: number) => !bayarOtomatis || umurJam - mulaiJam >= 0.5;
         if (umurJam >= 48) {
           const akhir = terkirim.get(`${p.id}|bayar_akhir`);
-          if (akhir === undefined) tambah(p, 'bayar_akhir');
+          if (akhir === undefined) {
+            if (telat(48)) tambah(p, 'bayar_akhir');
+          }
           else if (now - akhir >= 12 * JAM && !sudah(p, 'tinjau_batal')) tambah(p, 'tinjau_batal');
         } else if (umurJam >= 24) {
-          if (!sudah(p, 'bayar_2')) tambah(p, 'bayar_2');
+          if (!sudah(p, 'bayar_2') && telat(24)) tambah(p, 'bayar_2');
         } else if (umurJam >= 3) {
-          if (!sudah(p, 'bayar_1')) tambah(p, 'bayar_1');
+          if (!sudah(p, 'bayar_1') && telat(3)) tambah(p, 'bayar_1');
+        } else if (bayarOtomatis && umurJam >= 5 / 60) {
+          if (!sudah(p, 'bayar_0') && telat(5 / 60)) tambah(p, 'bayar_0');
         }
         break;
       }

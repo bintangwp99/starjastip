@@ -153,7 +153,7 @@ AI lewat **OpenRouter model gratis**: Rp0. **Rotasi model otomatis**: daftar mod
 
 **Tahap 3:**
 - **Riset Tren (Putri):** kalender momen (12.12, Natal, gajian, Ramadan, tutup PO, dll. — tanggal hari besar Islam perkiraan, ada di `MOMEN_TETAP` di fungsi `kantor-ai`) + penjualan 30 hari + catatan tren dari Anda → momen & ide konten → **Kirim ke Bima**. Model AI tidak membuka internet.
-- **Admin Pesanan (Rani):** daftar WA yang perlu dikirim hari ini — pengingat bayar (3 jam, 24 jam, 48 jam → konfirmasi terakhir → tinjau pembatalan 12 jam kemudian), kabar *dibelikan*/*dikirim*, minta ulasan (≤14 hari setelah selesai). Klik **Kirim via WhatsApp** membuka WA dengan pesan siap kirim & mencatatnya (tabel `pengingat_pesanan`). Aturan di `src/lib/pengingat.ts`. Data pembeli tidak dikirim ke AI.
+- **Admin Pesanan (Rani):** pengingat bayar **dikirim otomatis oleh bot WA** (5 menit info bayar, 3 jam, 24 jam, 48 jam → konfirmasi terakhir → tinjau pembatalan 12 jam kemudian; matikan dengan `PENGINGAT_OTOMATIS=mati` di `wa-bot/.env`); daftar WA manual hari ini, kabar *dibelikan*/*dikirim*, minta ulasan (≤14 hari setelah selesai). Klik **Kirim via WhatsApp** membuka WA dengan pesan siap kirim & mencatatnya (tabel `pengingat_pesanan`). Aturan di `src/lib/pengingat.ts`. Data pembeli tidak dikirim ke AI.
 
 ## 📥 WhatsApp resmi — Kotak Masuk + draf Nadia (Tahap 1 integrasi)
 

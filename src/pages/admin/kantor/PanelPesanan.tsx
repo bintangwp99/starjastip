@@ -12,6 +12,7 @@ const WARNA: Record<string, string> = {
   bayar_akhir: 'border-l-red-400',
   bayar_2: 'border-l-amber-400',
   bayar_1: 'border-l-amber-300',
+  bayar_0: 'border-l-amber-200',
 };
 
 /** RANI — Admin Pesanan: daftar WA yang perlu dikirim hari ini (tanpa AI). */
@@ -52,7 +53,7 @@ export default function PanelPesanan() {
   }, [muat]);
 
   const tugas = useMemo(
-    () => susunTugasRani(pesanan, catatan, new Date(), window.location.origin, PO_TUTUP, PO_TUTUP_TEKS),
+    () => susunTugasRani(pesanan, catatan, new Date(), window.location.origin, PO_TUTUP, PO_TUTUP_TEKS, true),
     [pesanan, catatan],
   );
   const kunci = (t: TugasRani) => `${t.pesanan.id}|${t.jenis}`;
@@ -79,8 +80,8 @@ export default function PanelPesanan() {
         <div className="min-w-[200px] flex-1">
           <h2 className="text-lg font-bold">📦 Tugas Rani hari ini</h2>
           <p className="text-xs text-gray-500">
-            Pengingat bayar (3 jam → 24 jam → 48 jam), kabar barang dibelikan/dikirim, dan minta ulasan — Anda yang menekan kirim di
-            WhatsApp.
+            <b>Pengingat bayar dikirim otomatis</b> oleh bot WA (5 menit → 3 jam → 24 jam → 48 jam) tanpa perlu persetujuan; di sini
+            hanya muncul jika bot telat/mati. Kabar barang dibelikan/dikirim dan minta ulasan — Anda yang menekan kirim di WhatsApp.
           </p>
           <p className="mt-1 text-xs text-gray-500">
             <b>Wewenang Rani:</b> memeriksa bukti bayar dari WhatsApp, membalas pembeli, dan mengubah status <b>hanya</b> dari “Menunggu
