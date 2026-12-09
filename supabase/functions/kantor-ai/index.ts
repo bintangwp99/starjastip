@@ -20,6 +20,8 @@
 //   { aksi: 'status_model' } · { aksi: 'reset_model' }
 //
 // Secrets (Supabase → Edge Functions → Secrets):
+//   FREEMODEL_API_KEY   ← (UTAMA) kunci API dari freemodel.in (fm_...), dicoba PALING DULU
+//   FREEMODEL_MODEL     ← (opsional) model FreeModel yang dicoba pertama, mis. claude-haiku-5.5
 //   OPENROUTER_API_KEY  ← kunci API dari openrouter.ai/keys
 //   OPENROUTER_MODEL    ← (opsional) model yang dicoba PERTAMA
 //   OPENROUTER_MODEL_CADANGAN ← (opsional) model BERBAYAR, dipakai hanya jika
@@ -176,9 +178,10 @@ Aturan yang tidak boleh dilanggar:
 // Pemanggilan AI lewat OpenRouter + ROTASI MODEL OTOMATIS
 //
 // Urutan model yang dicoba:
+//   0. FreeModel (UTAMA, jika FREEMODEL_API_KEY diisi) — FREEMODEL_MODEL dulu, lalu model lain di akun
 //   1. OPENROUTER_MODEL (jika diisi)
-//   2. openrouter/free (router gratis OpenRouter)
-//   3. semua model gratis lain dari katalog OpenRouter (dicek tiap 1 jam)
+//   2. Gemini / Groq (jika key-nya diisi)
+//   3. openrouter/free + semua model gratis lain dari katalog OpenRouter (dicek tiap 1 jam)
 //   4. OPENROUTER_MODEL_CADANGAN (opsional, model BERBAYAR — hanya jika diisi)
 // Model yang kena limit / error / jawabannya rusak "diistirahatkan" sementara
 // di tabel status_model_ai, lalu pekerjaan otomatis pindah ke model berikutnya.
@@ -291,10 +294,12 @@ function menitSampaiReset() {
 // Penyedia AI gratis tambahan (opsional, aktif jika API key-nya diisi di Secrets):
 //   GEMINI_API_KEY → Google Gemini (aistudio.google.com/apikey) — kuota gratis harian jauh lebih besar
 //   GROQ_API_KEY   → Groq (console.groq.com/keys) — sangat cepat, gratis tanpa kartu
-// Keduanya memakai format OpenAI-compatible, jadi cara panggilnya sama dengan OpenRouter.
+//   FREEMODEL_API_KEY → FreeModel (freemodel.in) — penyedia UTAMA, banyak model
+// Semuanya memakai format OpenAI-compatible, jadi cara panggilnya sama dengan OpenRouter.
 // ---------------------------------------------------------
-type Penyedia = 'openrouter' | 'gemini' | 'groq';
+type Penyedia = 'freemodel' | 'openrouter' | 'gemini' | 'groq';
 const PENYEDIA: Record<Penyedia, { url: string; kunci: string; label: string }> = {
+  freemodel: { url: 'https://freemodel.in/v1', kunci: 'FREEMODEL_API_KEY', label: 'FreeModel' },
   openrouter: { url: 'https://openrouter.ai/api/v1', kunci: 'OPENROUTER_API_KEY', label: 'OpenRouter' },
   gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', kunci: 'GEMINI_API_KEY', label: 'Google Gemini' },
   groq: { url: 'https://api.groq.com/openai/v1', kunci: 'GROQ_API_KEY', label: 'Groq' },
@@ -348,6 +353,72 @@ async function modelPenyedia(p: 'gemini' | 'groq'): Promise<string[]> {
   return daftar;
 }
 
+// ---------------------------------------------------------
+// FreeModel (penyedia UTAMA). GET /v1/models butuh scope models:read;
+// jika tidak bisa, pakai daftar model paket gratis di bawah.
+// ---------------------------------------------------------
+interface ModelFm {
+  id: string;
+  gambar: boolean;
+  json: boolean;
+}
+const FM_BAWAAN: ModelFm[] = [
+  { id: 'claude-haiku-5.5', gambar: true, json: true },
+  { id: 'gpt-6.2-astra', gambar: true, json: true },
+  { id: 'grok-4.7', gambar: true, json: true },
+  { id: 'deepseek-v4.1-flash-1017', gambar: true, json: true },
+  { id: 'glm-5.3-flash', gambar: false, json: true },
+];
+let cacheFm: { waktu: number; daftar: ModelFm[] } | null = null;
+
+async function modelFreemodel(): Promise<ModelFm[]> {
+  const kunci = kunciPenyedia('freemodel');
+  if (!kunci) return [];
+  if (cacheFm && Date.now() - cacheFm.waktu < 3600_000) return cacheFm.daftar;
+  let daftar: ModelFm[] = [];
+  try {
+    const res = await fetch(`${PENYEDIA.freemodel.url}/models`, {
+      headers: { Authorization: `Bearer ${kunci}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      daftar = (((await res.json()).data ?? []) as Record<string, any>[])
+        .map((m) => {
+          const cap = m.capabilities;
+          const punya = (x: string) => (Array.isArray(cap) ? cap.includes(x) : !!cap?.[x]);
+          return { id: String(m.id), gambar: punya('vision'), json: punya('json_mode') };
+        })
+        .filter((m) => m.id && !/embed|tts|whisper|image-gen|audio/i.test(m.id));
+      // model paket gratis yang sudah dikenal didahulukan (urutan FM_BAWAAN)
+      const urut = (id: string) => {
+        const i = FM_BAWAAN.findIndex((b) => b.id === id);
+        return i < 0 ? FM_BAWAAN.length : i;
+      };
+      daftar.sort((a, b) => urut(a.id) - urut(b.id) || Number(b.json) - Number(a.json));
+    }
+  } catch {
+    /* pakai cadangan */
+  }
+  if (!daftar.length) daftar = FM_BAWAAN;
+  const pilihan = Deno.env.get('FREEMODEL_MODEL')?.trim();
+  if (pilihan) {
+    const ada = daftar.find((m) => m.id === pilihan);
+    daftar = [ada ?? { id: pilihan, gambar: true, json: true }, ...daftar.filter((m) => m.id !== pilihan)];
+  }
+  daftar = daftar.slice(0, 8);
+  cacheFm = { waktu: Date.now(), daftar };
+  return daftar;
+}
+
+/** Kunci status untuk mengistirahatkan SATU penyedia sekaligus (mis. kuota token FreeModel habis). */
+const kunciIstirahatPenyedia = (p: Penyedia) => `__penyedia__:${p}`;
+
+/** Retry-After (detik) → menit, minimal 1. */
+function menitRetryAfter(res: Response, bawaan: number) {
+  const d = Number(res.headers.get('Retry-After'));
+  return Number.isFinite(d) && d > 0 ? Math.max(1, Math.ceil(d / 60)) : bawaan;
+}
+
 interface Kandidat {
   id: string; // kunci status (unik lintas penyedia)
   model: string; // nama model di penyedia
@@ -360,11 +431,16 @@ interface Kandidat {
 
 /**
  * Daftar model yang akan dicoba, berurutan:
- *   OPENROUTER_MODEL → Gemini (jika ada key) → Groq (jika ada key) → OpenRouter gratis → OPENROUTER_MODEL_CADANGAN (berbayar)
+ *   FreeModel (UTAMA) → OPENROUTER_MODEL → Gemini → Groq → OpenRouter gratis → OPENROUTER_MODEL_CADANGAN (berbayar)
  */
 async function daftarKandidat(): Promise<Kandidat[]> {
   const adaOr = !!kunciPenyedia('openrouter');
-  const [katalog, gemini, groq] = await Promise.all([adaOr ? katalogGratis() : Promise.resolve([]), modelPenyedia('gemini'), modelPenyedia('groq')]);
+  const [fm, katalog, gemini, groq] = await Promise.all([
+    modelFreemodel(),
+    adaOr ? katalogGratis() : Promise.resolve([]),
+    modelPenyedia('gemini'),
+    modelPenyedia('groq'),
+  ]);
   const utama = Deno.env.get('OPENROUTER_MODEL')?.trim();
   const cadangan = Deno.env.get('OPENROUTER_MODEL_CADANGAN')?.trim();
   const daftar: Kandidat[] = [];
@@ -381,6 +457,7 @@ async function daftarKandidat(): Promise<Kandidat[]> {
       nama: katalog.find((m) => m.id === model)?.nama ?? model,
       gambar: !!katalog.find((m) => m.id === model)?.gambar,
     });
+  for (const m of fm) tambah({ id: `freemodel:${m.id}`, model: m.id, penyedia: 'freemodel', berbayar: false, json: m.json, nama: `FreeModel · ${m.id}`, gambar: m.gambar });
   if (adaOr && utama) or(utama, !katalog.some((m) => m.id === utama) && utama !== MODEL_ROUTER);
   for (const m of gemini) tambah({ id: `gemini:${m}`, model: m, penyedia: 'gemini', berbayar: false, json: true, nama: `Gemini · ${m}`, gambar: true });
   for (const m of groq) tambah({ id: `groq:${m}`, model: m, penyedia: 'groq', berbayar: false, json: true, nama: `Groq · ${m}`, gambar: /llama-4|vision/.test(m) });
@@ -394,7 +471,28 @@ async function daftarKandidat(): Promise<Kandidat[]> {
 
 type HasilCoba =
   | { ok: true; hasil: unknown; dipakai: string }
-  | { ok: false; pesan: string; istirahatMenit: number; kuotaAkun?: boolean; fatal?: boolean };
+  | { ok: false; pesan: string; istirahatMenit: number; kuotaAkun?: boolean; fatal?: boolean; seluruhPenyedia?: boolean };
+
+/** Error khas FreeModel ({error:{code}}) → istirahat model / seluruh penyedia. null = pakai penanganan umum. */
+function errorFreemodel(res: Response, kode: string, pesan: string): HasilCoba | null {
+  const semua = (menit: number, p: string): HasilCoba => ({ ok: false, pesan: p, istirahatMenit: menit, seluruhPenyedia: true });
+  const satu = (menit: number, p: string): HasilCoba => ({ ok: false, pesan: p, istirahatMenit: menit });
+  if (res.status === 401) return semua(24 * 60, 'FREEMODEL_API_KEY tidak valid (401) — cek Secret di Supabase');
+  if (kode === 'telegram_verification_required')
+    return semua(60, 'Akun FreeModel belum verifikasi Telegram — selesaikan verifikasi di dashboard freemodel.in');
+  if (res.status === 403 && kode === 'upgrade_required') return satu(24 * 60, 'model ini khusus paket berbayar FreeModel');
+  if (res.status === 402) return semua(24 * 60, `kuota token FreeModel habis (${kode || '402'})`);
+  if (res.status === 429) {
+    if (kode === 'upstream_capacity_exhausted') return satu(menitRetryAfter(res, 5), 'model FreeModel sedang penuh (429)');
+    if (kode === 'too_many_concurrent') return satu(1, 'terlalu banyak permintaan bersamaan (429)');
+    return semua(menitRetryAfter(res, 2), `FreeModel kena batas per menit (${kode || '429'})`);
+  }
+  if (res.status === 503 && kode === 'free_tokens_paused') return semua(menitRetryAfter(res, 5), 'token gratis FreeModel sedang dijeda (503)');
+  if (res.status === 503 || res.status === 502) return satu(menitRetryAfter(res, 5), `model FreeModel sedang tidak tersedia (${res.status})`);
+  if (res.status === 404) return satu(24 * 60, `model tidak ditemukan di FreeModel: ${pesan}`);
+  if (res.status === 422) return satu(24 * 60, `isi tidak didukung model ini (422): ${pesan}`);
+  return null;
+}
 
 /** Model gratis kadang "macet" mengulang kalimat/paragraf yang sama — buang ulangannya. */
 function buangUlangan(teks: string) {
@@ -421,7 +519,8 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
   const model = k.model;
   const apiKey = kunciPenyedia(k.penyedia);
   const namaPenyedia = PENYEDIA[k.penyedia].label;
-  let pakaiFormat = true;
+  // FreeModel: response_format hanya untuk model ber-kapabilitas json_mode (jawaban tetap divalidasi di bawah).
+  let pakaiFormat = k.penyedia !== 'freemodel' || k.json;
   let percobaanJawaban = 0;
   while (percobaanJawaban < 2) {
     let res: Response;
@@ -449,6 +548,14 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
     if (!res.ok) {
       const errAsli = Array.isArray(data) ? data[0]?.error : data?.error; // Gemini kadang membalas array
       const pesan = String(errAsli?.message ?? res.statusText);
+      if (k.penyedia === 'freemodel') {
+        if (res.status === 400 && pakaiFormat) {
+          pakaiFormat = false; // format JSON ditolak → andalkan prompt saja
+          continue;
+        }
+        const r = errorFreemodel(res, String(errAsli?.code ?? ''), pesan);
+        if (r) return r;
+      }
       if (res.status === 401 || res.status === 403) {
         if (k.penyedia === 'openrouter') return { ok: false, fatal: true, pesan: 'OPENROUTER_API_KEY tidak valid', istirahatMenit: 0 };
         // Key Gemini/Groq salah → istirahatkan model ini saja, penyedia lain tetap jalan.
@@ -504,8 +611,10 @@ async function tanyaAi<T>(
   _effort: 'low' | 'medium' | 'high',
   gambar?: string,
 ): Promise<T> {
-  if (!kunciPenyedia('openrouter') && !kunciPenyedia('gemini') && !kunciPenyedia('groq')) {
-    throw new Error('Belum ada API key AI. Isi OPENROUTER_API_KEY, GEMINI_API_KEY, atau GROQ_API_KEY di Supabase → Edge Functions → Secrets');
+  if ((Object.keys(PENYEDIA) as Penyedia[]).every((p) => !kunciPenyedia(p))) {
+    throw new Error(
+      'Belum ada API key AI. Isi FREEMODEL_API_KEY (utama), OPENROUTER_API_KEY, GEMINI_API_KEY, atau GROQ_API_KEY di Supabase → Edge Functions → Secrets',
+    );
   }
 
   // Model gratis kadang mengabaikan format, jadi skema juga ditulis di prompt.
@@ -520,6 +629,7 @@ async function tanyaAi<T>(
   for (const k of await daftarKandidat()) {
     if (Date.now() - mulai > BATAS_WAKTU_MS || dicoba >= BATAS_PERCOBAAN) break;
     if (sedangIstirahat(status.get(k.id))) continue;
+    if (sedangIstirahat(status.get(kunciIstirahatPenyedia(k.penyedia)))) continue;
     if (gambar && !k.gambar) continue;
     // kuota gratis OpenRouter habis → lewati model gratis OpenRouter (Gemini/Groq & model berbayar tetap dicoba)
     if (k.penyedia === 'openrouter' && !k.berbayar && kuotaHabis) continue;
@@ -538,11 +648,18 @@ async function tanyaAi<T>(
       await catatModel(KUNCI_AKUN, false, menitSampaiReset(), r.pesan);
       continue;
     }
+    if (r.seluruhPenyedia) {
+      // istirahatkan semua model penyedia ini sekaligus, lalu langsung pindah ke penyedia lain
+      const kunci = kunciIstirahatPenyedia(k.penyedia);
+      await catatModel(kunci, false, r.istirahatMenit, r.pesan);
+      status.set(kunci, { model: kunci, istirahat_sampai: new Date(Date.now() + r.istirahatMenit * 60_000).toISOString(), alasan: r.pesan, sukses: 0, gagal: 0, terakhir_dipakai: null });
+      continue;
+    }
     await catatModel(k.id, false, r.istirahatMenit, r.pesan);
   }
 
   if (gambar && dicoba === 0) {
-    throw new Error('Belum ada model AI yang bisa membaca gambar. Isi Secret GEMINI_API_KEY (gratis) agar bukti bayar bisa dicek otomatis.');
+    throw new Error('Belum ada model AI yang bisa membaca gambar. Isi Secret FREEMODEL_API_KEY atau GEMINI_API_KEY agar bukti bayar bisa dicek otomatis.');
   }
   if (kuotaHabis) {
     const saran = !kunciPenyedia('gemini')
@@ -580,7 +697,17 @@ async function laporanModel(apiKey: string | undefined) {
   const kuota = status.get(KUNCI_AKUN);
   return {
     kunci_terpasang: !!apiKey,
-    penyedia: (Object.keys(PENYEDIA) as Penyedia[]).map((p) => ({ id: p, label: PENYEDIA[p].label, kunci: PENYEDIA[p].kunci, aktif: !!kunciPenyedia(p) })),
+    penyedia: (Object.keys(PENYEDIA) as Penyedia[]).map((p) => {
+      const s = status.get(kunciIstirahatPenyedia(p));
+      return {
+        id: p,
+        label: PENYEDIA[p].label,
+        kunci: PENYEDIA[p].kunci,
+        aktif: !!kunciPenyedia(p),
+        istirahat_sampai: sedangIstirahat(s) ? s!.istirahat_sampai : null,
+        alasan: sedangIstirahat(s) ? s!.alasan : null,
+      };
+    }),
     akun,
     kuota_gratis_habis: sedangIstirahat(kuota),
     kuota_reset: sedangIstirahat(kuota) ? kuota!.istirahat_sampai : null,
