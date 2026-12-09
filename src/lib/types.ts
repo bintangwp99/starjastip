@@ -140,7 +140,10 @@ export type TemaWarna = 'navy' | 'malam' | 'emas' | 'krem' | 'gurun' | 'pistachi
 /** Gaya tata letak poster 1 slide. */
 export type GayaPoster = 'klasik' | 'sorotan' | 'majalah';
 /** Gaya warna video promosi (Raka). */
-export type GayaVideo = 'navy' | 'malam' | 'gurun' | 'emas';
+export type GayaVideo = 'navy' | 'malam' | 'gurun' | 'emas' | 'pistachio' | 'ungu' | 'merah';
+
+/** Tata letak adegan produk di video (kosong = bergiliran otomatis). */
+export type TataLetakVideo = '' | 'kartu' | 'penuh' | 'polaroid' | 'putar3d' | 'split';
 
 export interface SlideDesain {
   tata_letak: TataLetakSlide;
@@ -168,9 +171,11 @@ export interface AdeganVideo {
   produk_id: number;
   slide_ke: number;
   durasi: number; // detik
-  animasi: 'zoom' | 'geser' | 'pop' | 'ketik';
+  animasi: 'zoom' | 'geser' | 'pop' | 'ketik' | 'putar' | 'jatuh';
   /** Ucapan maskot di balon kata (adegan pembuka). */
   ucapan?: string;
+  /** Tata letak adegan produk pilihan Raka. */
+  tata_letak?: TataLetakVideo;
 }
 
 export interface VideoKonten {

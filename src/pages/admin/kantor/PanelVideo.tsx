@@ -17,7 +17,11 @@ import {
 } from '../../../lib/videoPromo';
 import type { GayaVideo } from '../../../lib/types';
 
-const NAMA_GAYA: Record<GayaVideo, string> = { navy: '🌃 Navy + kota Dubai', malam: '✨ Malam berbintang', gurun: '🏜️ Senja gurun', emas: '👑 Emas glamor' };
+const NAMA_GAYA: Record<GayaVideo, string> = { navy: '🌃 Navy + kota Dubai', malam: '✨ Malam berbintang', gurun: '🏜️ Senja gurun', emas: '👑 Emas glamor',
+  pistachio: '🍫 Pistachio & cokelat',
+  ungu: '💜 Ungu mewah',
+  merah: '🎉 Merah promo',
+};
 
 const NAMA_ADEGAN: Record<string, string> = {
   pembuka: '🎬 Pembuka',

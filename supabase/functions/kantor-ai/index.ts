@@ -2081,8 +2081,9 @@ Peranmu: PUTRI, Riset Tren. Kamu mencari peluang konten & jualan dari momen kale
 // merekam MP4 (harga, foto & kode referal diambil dari data, bukan dari AI).
 // ---------------------------------------------------------
 const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup'];
-const ANIMASI = ['zoom', 'geser', 'pop', 'ketik'];
-const GAYA_VIDEO = ['navy', 'malam', 'gurun', 'emas'];
+const ANIMASI = ['zoom', 'geser', 'pop', 'ketik', 'putar', 'jatuh'];
+const GAYA_VIDEO = ['navy', 'malam', 'gurun', 'emas', 'pistachio', 'ungu', 'merah'];
+const TATA_LETAK_VIDEO = ['', 'kartu', 'penuh', 'polaroid', 'putar3d', 'split'];
 
 async function buatVideo(db: Db, id: string, arahan: string) {
   const { data, error } = await db.from('tugas_konten').select('*').eq('id', id).maybeSingle();
@@ -2107,6 +2108,7 @@ async function buatVideo(db: Db, id: string, arahan: string) {
         durasi: { type: 'number', description: 'Detik, 1.5 - 4' },
         animasi: { type: 'string', enum: ANIMASI },
         ucapan: str('Hanya untuk adegan pembuka: sapaan maskot Kak Star di balon kata, maks 50 karakter; selain itu kosong'),
+        tata_letak: { type: 'string', enum: TATA_LETAK_VIDEO, description: 'Untuk jenis "produk": tata letak adegan; selain itu kosong' },
       }),
       '5-8 adegan, total 12-20 detik',
     ),
@@ -2121,8 +2123,10 @@ Jenis adegan yang bisa dianimasikan website:
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
 - penutup: ajakan pesan + link (adegan TERAKHIR)
 Video dibawakan maskot kartun "Kak Star" (perempuan berhijab emas): di adegan pembuka ia melambai dan berkata sesuatu lewat balon kata (isi kolom ucapan, ramah & singkat, mis. "Halo Kak! Coklat Dubai viral sudah bisa PO 🍫").
-Gaya warna video (pilih yang cocok dengan produk/momen${t.video && (t.video as Record<string, unknown>).gaya ? `, dan BERBEDA dari video sebelumnya yang bergaya ${(t.video as Record<string, unknown>).gaya}` : ''}): navy (navy + siluet kota Dubai), malam (langit malam berbintang, mewah), gurun (senja gurun oranye, hangat khas UAE), emas (latar emas glamor, promo besar).
-Animasi: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka).
+Gaya warna video (pilih yang cocok dengan produk/momen${t.video && (t.video as Record<string, unknown>).gaya ? `, dan BERBEDA dari video sebelumnya yang bergaya ${(t.video as Record<string, unknown>).gaya}` : ''}): navy (navy + siluet kota Dubai), malam (langit malam berbintang, mewah), gurun (senja gurun oranye, hangat khas UAE), emas (latar emas glamor, promo besar), pistachio (hijau pistachio + lelehan cokelat, cocok untuk coklat kunafa/Dubai), ungu (ungu mewah + cahaya bokeh, cocok untuk parfum/oud), merah (merah + konfeti, cocok untuk promo/diskon/urgensi).
+Animasi teks: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka), putar (berputar masuk seperti kartu 3D), jatuh (jatuh dari atas lalu memantul).
+Tata letak adegan produk (isi tata_letak, VARIASIKAN — jangan pakai yang sama berturut-turut): kartu (foto persegi di tengah), penuh (foto besar memenuhi layar), polaroid (foto berbingkai miring), putar3d (kartu foto berputar 3D lalu berkilau — paling mencolok), split (foto di atas, panel harga besar di bawah).
+Buat video ini terasa BEDA dari video promosi biasa: pilih kombinasi gaya, animasi, dan tata letak yang paling cocok dengan cerita kontennya.
 Jangan menulis harga di teks (harga tampil otomatis). Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
 
 Naskah Sekar: ${JSON.stringify(t.naskah)}
@@ -2151,20 +2155,21 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
         durasi: Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
         animasi: ANIMASI.includes(String(a.animasi)) ? String(a.animasi) : 'zoom',
         ucapan: jenis === 'pembuka' ? potong(a.ucapan, 70) : '',
+        tata_letak: jenis === 'produk' && TATA_LETAK_VIDEO.includes(String(a.tata_letak)) ? String(a.tata_letak) : '',
       };
     })
     .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id));
 
   // Pastikan struktur video selalu lengkap: pembuka → ... → (kupon) → penutup.
   if (adegan[0]?.jenis !== 'pembuka')
-    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '' });
+    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '', tata_letak: '' });
   if (!adegan.some((a) => a.jenis === 'produk' || a.jenis === 'slide'))
-    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '' });
+    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '', tata_letak: '' });
   const tanpaPenutup = adegan.filter((a) => a.jenis !== 'penutup');
   if (kupon && !tanpaPenutup.some((a) => a.jenis === 'kupon'))
-    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '' });
+    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '' });
   const penutup = adegan.find((a) => a.jenis === 'penutup') ?? {
-    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '',
+    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '',
   };
   const dibuat = new Date().toISOString();
   const gaya = GAYA_VIDEO.includes(String(hasil.gaya)) ? String(hasil.gaya) : GAYA_VIDEO[acakDari(dibuat) % GAYA_VIDEO.length];

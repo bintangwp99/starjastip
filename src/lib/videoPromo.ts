@@ -4,14 +4,15 @@
 // belum mendukung MP4). Semua harga, foto & kode referal diambil dari
 // data website — AI hanya menentukan urutan adegan, teks & gaya.
 //
-// Agar tidak monoton: 4 gaya warna (navy, malam, gurun, emas) dengan
-// hiasan berbeda, 3 tata letak adegan produk, dan 4 jenis transisi yang
+// Agar tidak monoton: 7 gaya warna (navy, malam, gurun, emas, pistachio,
+// ungu, merah) dengan hiasan bergerak berbeda, 5 tata letak adegan produk
+// (Raka boleh memilih per adegan), 6 animasi masuk, dan 6 jenis transisi yang
 // berganti-ganti. Angka `acak` menentukan kombinasinya (tombol 🎲).
 // =========================================================
 import { PO_TUTUP } from '../config/toko';
 import { formatRupiah, hitungHargaJual } from './harga';
 import { balonKata, gambarMaskot } from './maskot';
-import type { AdeganVideo, GayaVideo, KuponStory, Produk } from './types';
+import type { AdeganVideo, GayaVideo, KuponStory, Produk, TataLetakVideo } from './types';
 
 export const W = 1080;
 export const H = 1920;
@@ -44,7 +45,7 @@ interface Palet {
   tombolTeks: string;
   kupon: [string, string, string]; // gradasi 1, gradasi 2, teks
   takik: string;
-  hias: 'kota' | 'bintang' | 'gurun' | 'pola';
+  hias: 'kota' | 'bintang' | 'gurun' | 'pola' | 'gelombang' | 'bokeh' | 'konfeti';
   kilau: string;
 }
 
@@ -105,8 +106,50 @@ export const PALET: Record<GayaVideo, Palet> = {
     hias: 'pola',
     kilau: '255,255,255',
   },
+  pistachio: {
+    latar: ['#E4F0C8', '#9DBB5E', '#4A2C1A'],
+    cahaya: 'rgba(255,255,255,0.40)',
+    teks: '#2A1608',
+    redup: 'rgba(42,22,8,0.85)',
+    aksen: '#5B3A1E',
+    logo2: '#4F6B1E',
+    tombol: '#3B2212',
+    tombolTeks: '#E4F0C8',
+    kupon: ['#3B2212', '#5B3A1E', '#E4F0C8'],
+    takik: '#9DBB5E',
+    hias: 'gelombang',
+    kilau: '255,255,255',
+  },
+  ungu: {
+    latar: ['#5B2A86', '#2E1350', '#12061F'],
+    cahaya: 'rgba(244,114,182,0.28)',
+    teks: '#FFFFFF',
+    redup: 'rgba(255,255,255,0.82)',
+    aksen: '#F9C74F',
+    logo2: '#F9C74F',
+    tombol: '#F9C74F',
+    tombolTeks: '#2E1350',
+    kupon: ['#F9C74F', '#F4A261', '#2E1350'],
+    takik: '#2E1350',
+    hias: 'bokeh',
+    kilau: '249,199,79',
+  },
+  merah: {
+    latar: ['#E63946', '#B5172A', '#6A0D1A'],
+    cahaya: 'rgba(255,214,102,0.35)',
+    teks: '#FFFFFF',
+    redup: 'rgba(255,255,255,0.85)',
+    aksen: '#FFD166',
+    logo2: '#FFD166',
+    tombol: '#FFD166',
+    tombolTeks: '#6A0D1A',
+    kupon: ['#FFD166', '#F4A261', '#6A0D1A'],
+    takik: '#B5172A',
+    hias: 'konfeti',
+    kilau: '255,214,102',
+  },
 };
-export const DAFTAR_GAYA_VIDEO: GayaVideo[] = ['navy', 'malam', 'gurun', 'emas'];
+export const DAFTAR_GAYA_VIDEO: GayaVideo[] = ['navy', 'malam', 'gurun', 'emas', 'pistachio', 'ungu', 'merah'];
 
 let P: Palet = PALET.navy; // palet aktif (diisi tiap frame)
 let ACAK = 0;
@@ -297,6 +340,77 @@ function latar(c: CanvasRenderingContext2D, waktu: number) {
     };
     bukit(1640, 'rgba(138,46,11,0.16)', Math.sin(waktu * 0.5) * 30);
     bukit(1740, 'rgba(138,46,11,0.22)', Math.cos(waktu * 0.4) * 30);
+  } else if (P.hias === 'gelombang') {
+    // lelehan cokelat bergelombang di bawah + taburan kacang pistachio
+    const ombak = (y: number, warna: string, fase: number, amp: number) => {
+      c.fillStyle = warna;
+      c.beginPath();
+      c.moveTo(0, H);
+      for (let x = 0; x <= W; x += 20) c.lineTo(x, y + Math.sin(x / 140 + waktu * 1.2 + fase) * amp);
+      c.lineTo(W, H);
+      c.closePath();
+      c.fill();
+    };
+    ombak(1560, 'rgba(91,58,30,0.35)', 0, 26);
+    ombak(1660, 'rgba(59,34,18,0.55)', 2, 20);
+    // tetesan cokelat dari atas
+    c.fillStyle = 'rgba(59,34,18,0.55)';
+    for (let i = 0; i < 7; i++) {
+      const x = 80 + i * 150;
+      const p = 60 + 50 * (0.5 + 0.5 * Math.sin(waktu * 0.9 + i * 1.3)) + (i % 2) * 40;
+      c.fillRect(x - 14, 0, 28, p);
+      c.beginPath();
+      c.arc(x, p, 14, 0, Math.PI * 2);
+      c.fill();
+    }
+    for (let i = 0; i < 14; i++) {
+      c.save();
+      c.translate((i * 337) % W, 300 + ((i * 521 + waktu * 40) % 1200));
+      c.rotate(waktu * 0.8 + i);
+      c.fillStyle = 'rgba(122,160,60,0.45)';
+      c.beginPath();
+      c.ellipse(0, 0, 18, 11, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+  } else if (P.hias === 'bokeh') {
+    // lingkaran cahaya buram melayang
+    for (let i = 0; i < 16; i++) {
+      const x = (i * 293 + Math.sin(waktu * 0.4 + i) * 60) % W;
+      const y = (i * 611 - waktu * 30 * ((i % 3) + 1) + 4000) % H;
+      const r = 40 + (i % 4) * 30;
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, i % 2 ? 'rgba(244,114,182,0.30)' : 'rgba(249,199,79,0.25)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  } else if (P.hias === 'konfeti') {
+    // konfeti berjatuhan + sinar berputar
+    c.save();
+    c.translate(W / 2, 700);
+    c.rotate(waktu * 0.15);
+    c.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let i = 0; i < 12; i++) {
+      c.rotate((Math.PI * 2) / 12);
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(-90, -1600);
+      c.lineTo(90, -1600);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+    const warna = ['#FFD166', '#FFFFFF', '#06D6A0', '#F4A261'];
+    for (let i = 0; i < 40; i++) {
+      c.save();
+      c.translate((i * 149 + Math.sin(waktu + i) * 40) % W, (i * 233 + waktu * 160 * (1 + (i % 3) * 0.4)) % H);
+      c.rotate(waktu * 3 + i);
+      c.scale(1, Math.cos(waktu * 4 + i)); // efek kertas berputar 3D
+      c.fillStyle = warna[i % warna.length];
+      c.fillRect(-9, -5, 18, 10);
+      c.restore();
+    }
   } else {
     // pola bintang segi-8 berputar pelan di pojok
     c.save();
@@ -368,6 +482,14 @@ function masuk(c: CanvasRenderingContext2D, animasi: string, p: number) {
     c.translate(W / 2, H / 2);
     c.scale(s, s);
     c.translate(-W / 2, -H / 2);
+  } else if (animasi === 'putar') {
+    // berputar masuk seperti kartu 3D (sumbu vertikal)
+    const sx = Math.max(0.02, Math.abs(Math.cos((1 - keluar(p)) * Math.PI * 0.5 * 3)));
+    c.translate(W / 2, H / 2);
+    c.scale(sx * (0.8 + 0.2 * keluar(p)), 0.8 + 0.2 * keluar(p));
+    c.translate(-W / 2, -H / 2);
+  } else if (animasi === 'jatuh') {
+    c.translate(0, -(1 - pantul(p)) * H * 0.5);
   }
   c.globalAlpha *= jepit(p * 2.5);
 }
@@ -410,7 +532,9 @@ function fotoDalam(c: CanvasRenderingContext2D, img: HTMLImageElement | undefine
   }
 }
 
-/** Adegan produk — 3 tata letak bergantian: kartu, penuh, polaroid miring. */
+export const TATA_LETAK_VIDEO: TataLetakVideo[] = ['kartu', 'penuh', 'polaroid', 'putar3d', 'split'];
+
+/** Adegan produk — 5 tata letak: kartu, penuh, polaroid miring, putar 3D, split. */
 function adeganProduk(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, varian: number) {
   const p = aset.produk.get(a.produk_id);
   const img = aset.fotoProduk.get(a.produk_id);
@@ -418,6 +542,92 @@ function adeganProduk(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, as
   const nama = a.teks || p?.nama || '';
   const zoom = 1.12 - 0.12 * jepit(t / a.durasi); // efek Ken Burns pelan
   const q = keluar((t - 0.35) / 0.5);
+
+  if (varian === 3) {
+    // PUTAR 3D: kartu foto berputar di sumbu vertikal (bagian belakang berwarna aksen), lalu bergoyang pelan
+    const ukuran = 700;
+    const sudut = (1 - keluar(t / 1.1)) * Math.PI * 2 + Math.sin(t * 1.6) * 0.18 * jepit((t - 1.1) / 0.4);
+    const sx = Math.cos(sudut);
+    c.save();
+    c.globalAlpha *= jepit(t / 0.3);
+    c.translate(W / 2, 760);
+    c.scale(Math.max(0.02, Math.abs(sx)), 1);
+    c.shadowColor = 'rgba(0,0,0,0.45)';
+    c.shadowBlur = 50;
+    c.shadowOffsetY = 24;
+    kotakBulat(c, -ukuran / 2, -ukuran / 2, ukuran, ukuran, 48);
+    c.fillStyle = sx >= 0 ? '#FFFFFF' : P.aksen;
+    c.fill();
+    c.shadowColor = 'transparent';
+    if (sx >= 0) {
+      c.save();
+      kotakBulat(c, -ukuran / 2, -ukuran / 2, ukuran, ukuran, 48);
+      c.clip();
+      fotoDalam(c, img, -ukuran / 2, -ukuran / 2, ukuran, ukuran, zoom);
+      // kilap menyapu permukaan kartu
+      const kx = -ukuran + ((t * 600) % (ukuran * 2.5));
+      const g = c.createLinearGradient(kx, 0, kx + 160, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0.35)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g;
+      c.fillRect(-ukuran / 2, -ukuran / 2, ukuran, ukuran);
+      c.restore();
+    } else {
+      c.font = '700 120px "Playfair Display", serif';
+      c.fillStyle = P.tombolTeks;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('★', 0, 0);
+    }
+    c.restore();
+    c.save();
+    c.globalAlpha *= keluar((t - 0.9) / 0.5);
+    const akhir = teksTengah(c, nama, 1200, { ukuran: 64, warna: P.teks, maksBaris: 2 });
+    if (p) {
+      pil(c, harga, W / 2, akhir + 80, 62);
+      teksTengah(c, a.subteks || 'sudah termasuk jasa titip', akhir + 185, { ukuran: 36, font: 'isi', tebal: 600, warna: P.redup, maksBaris: 2 });
+    }
+    c.restore();
+    return;
+  }
+
+  if (varian === 4) {
+    // SPLIT: foto masuk dari kiri di separuh atas, panel info masuk dari kanan di bawah
+    const fx = (1 - keluar(t / 0.6)) * -W;
+    c.save();
+    kotakBulat(c, 60 + fx, 300, W - 120, 820, 40);
+    c.clip();
+    fotoDalam(c, img, 60 + fx, 300, W - 120, 820, zoom);
+    c.restore();
+    const px = (1 - keluar((t - 0.3) / 0.6)) * W;
+    c.save();
+    c.translate(px, 0);
+    kotakBulat(c, 60, 1150, W - 120, 380, 40);
+    c.fillStyle = P.tombol;
+    c.fill();
+    const akhir = teksTengah(c, nama, 1240, { ukuran: 56, warna: P.tombolTeks, maksBaris: 2, lebar: W - 220 });
+    if (p) {
+      c.font = '800 76px Inter, sans-serif';
+      c.fillStyle = P.tombolTeks;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const s = pantul((t - 0.8) / 0.5);
+      c.save();
+      c.translate(W / 2, akhir + 70);
+      c.scale(s, s);
+      c.fillText(harga, 0, 0);
+      c.restore();
+    }
+    c.restore();
+    if (p) {
+      c.save();
+      c.globalAlpha *= keluar((t - 1) / 0.4);
+      teksTengah(c, a.subteks || 'sudah termasuk jasa titip', 1590, { ukuran: 34, font: 'isi', tebal: 600, warna: P.redup, maksBaris: 1, lebar: aset.maskot ? W - 400 : undefined });
+      c.restore();
+    }
+    return;
+  }
 
   if (varian === 1) {
     // PENUH: foto lebar memenuhi layar, nama rata kiri, stiker harga miring
@@ -696,19 +906,25 @@ function adeganPenutup(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, a
 
 // ---------- garis waktu ----------
 const TRANSISI = 0.4; // detik transisi antar adegan
-const JENIS_TRANSISI = ['pudar', 'geser', 'zoom', 'tirai'] as const;
+const JENIS_TRANSISI = ['pudar', 'geser', 'zoom', 'tirai', 'putar', 'lingkaran'] as const;
+
+/** Tata letak produk: pilihan Raka jika ada, selain itu bergiliran. */
+function varianProduk(a: AdeganVideo, i: number) {
+  const pilih = a.tata_letak ? TATA_LETAK_VIDEO.indexOf(a.tata_letak) : -1;
+  return pilih >= 0 ? pilih : (i + ACAK) % TATA_LETAK_VIDEO.length;
+}
 
 export const durasiTotal = (adegan: AdeganVideo[]) => adegan.reduce((s, a) => s + a.durasi, 0);
 
 function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, i: number) {
   if (a.jenis !== 'slide') logo(c);
   if (a.jenis === 'slide') adeganSlide(c, a, t, aset);
-  else if (a.jenis === 'produk') adeganProduk(c, a, t, aset, (i + ACAK) % 3);
+  else if (a.jenis === 'produk') adeganProduk(c, a, t, aset, varianProduk(a, i));
   else if (a.jenis === 'kupon') adeganKupon(c, a, t, aset);
   else if (a.jenis === 'hitung_mundur') adeganHitungMundur(c, a, t, aset);
   else if (a.jenis === 'penutup') adeganPenutup(c, a, t, aset);
   else adeganPembuka(c, a, t, aset);
-  if (aset.maskot) maskotAdegan(c, a, t, (i + ACAK) % 3);
+  if (aset.maskot) maskotAdegan(c, a, t, a.jenis === 'produk' ? varianProduk(a, i) : (i + ACAK) % 3);
   if (a.jenis !== 'slide') footer(c);
 }
 
@@ -766,6 +982,15 @@ export function gambarFrame(c: CanvasRenderingContext2D, adegan: AdeganVideo[], 
         } else if (jenis === 'tirai') {
           c.beginPath();
           c.rect(0, 0, W, H * (1 - k));
+          c.clip();
+        } else if (jenis === 'putar') {
+          // berputar menjauh seperti kartu 3D
+          c.translate(W / 2, H / 2);
+          c.scale(Math.max(0.02, Math.cos(k * Math.PI * 0.5)), 1 - k * 0.2);
+          c.translate(-W / 2, -H / 2);
+        } else if (jenis === 'lingkaran') {
+          c.beginPath();
+          c.arc(W / 2, H / 2, Math.hypot(W, H) * 0.5 * (1 - k), 0, Math.PI * 2);
           c.clip();
         } else c.globalAlpha = 1 - k;
       }
