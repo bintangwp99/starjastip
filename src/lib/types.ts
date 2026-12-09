@@ -136,9 +136,9 @@ export interface RingkasanPesanan {
 
 // ---------- Kantor AI ----------
 export type TataLetakSlide = 'sampul' | 'produk' | 'daftar' | 'hitung_mundur' | 'ajakan' | 'poster';
-export type TemaWarna = 'navy' | 'malam' | 'emas' | 'krem' | 'gurun' | 'pistachio';
+export type TemaWarna = 'navy' | 'malam' | 'emas' | 'krem' | 'gurun' | 'pistachio' | 'cokelat' | 'ungu' | 'merah';
 /** Gaya tata letak poster 1 slide. */
-export type GayaPoster = 'klasik' | 'sorotan' | 'majalah';
+export type GayaPoster = 'klasik' | 'sorotan' | 'majalah' | 'hero' | 'promo' | 'kolase';
 /** Gaya warna video promosi (Raka). */
 export type GayaVideo = 'navy' | 'malam' | 'gurun' | 'emas' | 'pistachio' | 'ungu' | 'merah';
 
@@ -165,7 +165,7 @@ export interface KuponStory {
 
 /** Satu adegan video promosi (skenario dari Raka). */
 export interface AdeganVideo {
-  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup';
+  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup' | 'drama';
   teks: string;
   subteks: string;
   produk_id: number;
@@ -176,6 +176,13 @@ export interface AdeganVideo {
   ucapan?: string;
   /** Tata letak adegan produk pilihan Raka. */
   tata_letak?: TataLetakVideo;
+  /** Adegan drama: percakapan Kak Star (makan cokelat) & Teman (bingung). */
+  dialog?: BarisDrama[];
+}
+
+export interface BarisDrama {
+  siapa: 'star' | 'teman';
+  teks: string;
 }
 
 export interface VideoKonten {
@@ -198,7 +205,7 @@ export interface TugasKonten {
   produk_ids: number[];
   brief: string | null;
   status: string;
-  naskah: { hook: string; slides: { judul: string; isi: string }[]; caption: string; hashtag: string[] } | null;
+  naskah: { hook: string; slides: { judul: string; isi: string }[]; caption: string; hashtag: string[]; drama?: BarisDrama[] } | null;
   desain: { konsep: string; slides: SlideDesain[]; kupon?: KuponStory | null; maskot?: boolean } | null;
   /** Kode referal yang dipromosikan konten ini (opsional). */
   kode_referal?: string | null;

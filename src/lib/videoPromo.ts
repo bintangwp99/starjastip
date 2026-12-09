@@ -11,7 +11,7 @@
 // =========================================================
 import { PO_TUTUP } from '../config/toko';
 import { formatRupiah, hitungHargaJual } from './harga';
-import { balonKata, gambarMaskot } from './maskot';
+import { balonKata, gambarMaskot, RUPA_TEMAN } from './maskot';
 import type { AdeganVideo, GayaVideo, KuponStory, Produk, TataLetakVideo } from './types';
 
 export const W = 1080;
@@ -185,7 +185,7 @@ export async function siapkanAset(adegan: AdeganVideo[], produk: Map<number, Pro
     document.fonts.load('600 40px Inter'),
   ]).catch(() => undefined);
   const foto = new Map<number, HTMLImageElement>();
-  const id = [...new Set(adegan.filter((a) => a.jenis === 'produk').map((a) => a.produk_id))];
+  const id = [...new Set(adegan.filter((a) => (a.jenis === 'produk' || a.jenis === 'drama') && a.produk_id).map((a) => a.produk_id))];
   await Promise.all(
     id.map(async (i) => {
       const p = produk.get(i);
@@ -904,6 +904,74 @@ function adeganPenutup(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, a
   c.restore();
 }
 
+/**
+ * DRAMA: Kak Star asyik makan cokelat, Teman bingung "beli di mana?".
+ * Dialog tampil bergantian di balon kata; saat STARJASTIP disebut (atau baris
+ * terakhir), kartu produk + harga asli muncul di atas.
+ */
+function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  const dialog = (a.dialog ?? []).filter((d) => d.teks);
+  const n = Math.max(1, dialog.length);
+  const per = Math.max(0.8, (a.durasi - 0.3) / n);
+  const ke = Math.min(n - 1, Math.floor(t / per));
+  const tBaris = t - ke * per;
+  const baris = dialog[ke];
+  const sebut = dialog.findIndex((d) => /stars*jastip/i.test(d.teks));
+  const titikJawab = sebut >= 0 ? sebut : n - 1;
+  const sudahJawab = ke >= titikJawab;
+
+  const yKaki = 1560;
+  const tinggi = 600;
+  const bicaraStar = baris?.siapa === 'star' && tBaris > 0.15;
+  const bicaraTeman = baris?.siapa === 'teman' && tBaris > 0.15;
+  const star = gambarMaskot(c, {
+    x: 300, y: yKaki, tinggi, t,
+    pose: sudahJawab && bicaraStar ? 'tunjuk' : 'makan',
+    bicara: bicaraStar,
+    masuk: t / 0.5,
+  });
+  const teman = gambarMaskot(c, {
+    x: 790, y: yKaki, tinggi, t, cermin: true, rupa: RUPA_TEMAN,
+    pose: sudahJawab && ke > titikJawab ? 'sorak' : 'bingung',
+    bicara: bicaraTeman,
+    masuk: (t - 0.2) / 0.5,
+  });
+
+  // kartu produk muncul setelah STARJASTIP disebut
+  const p = aset.produk.get(a.produk_id);
+  if (sudahJawab && p) {
+    const q = keluar((t - titikJawab * per - 0.2) / 0.5);
+    const img = aset.fotoProduk.get(a.produk_id);
+    c.save();
+    c.globalAlpha *= q;
+    c.translate(0, (1 - q) * -80);
+    kotakBulat(c, 80, 270, W - 160, 320, 36);
+    c.fillStyle = 'rgba(255,255,255,0.95)';
+    c.fill();
+    c.save();
+    kotakBulat(c, 100, 290, 280, 280, 26);
+    c.clip();
+    fotoDalam(c, img, 100, 290, 280, 280, 1);
+    c.restore();
+    const akhir = teksTengah(c, p.nama, 350, { ukuran: 40, font: 'isi', tebal: 800, warna: '#081530', maksBaris: 2, kiri: 410, lebar: W - 530 });
+    c.font = '800 54px Inter, sans-serif';
+    c.fillStyle = '#00732F';
+    c.textAlign = 'left';
+    c.fillText(formatRupiah(hitungHargaJual(p.harga_aed)), 410, akhir + 50);
+    c.font = '600 28px Inter, sans-serif';
+    c.fillStyle = '#6B7280';
+    c.fillText('di STARJASTIP · tanpa ongkir', 410, akhir + 105);
+    c.restore();
+  }
+
+  if (baris) {
+    const kiri = baris.siapa === 'star';
+    const kepala = kiri ? star : teman;
+    const yBalon = sudahJawab && p ? 640 : 560;
+    balonKata(c, kiri ? 50 : 410, yBalon, 620, baris.teks, kepala.kepalaX + (kiri ? 40 : -40), kepala.kepalaY - 20, tBaris / 0.3);
+  }
+}
+
 // ---------- garis waktu ----------
 const TRANSISI = 0.4; // detik transisi antar adegan
 const JENIS_TRANSISI = ['pudar', 'geser', 'zoom', 'tirai', 'putar', 'lingkaran'] as const;
@@ -920,6 +988,7 @@ function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, as
   if (a.jenis !== 'slide') logo(c);
   if (a.jenis === 'slide') adeganSlide(c, a, t, aset);
   else if (a.jenis === 'produk') adeganProduk(c, a, t, aset, varianProduk(a, i));
+  else if (a.jenis === 'drama') adeganDrama(c, a, t, aset);
   else if (a.jenis === 'kupon') adeganKupon(c, a, t, aset);
   else if (a.jenis === 'hitung_mundur') adeganHitungMundur(c, a, t, aset);
   else if (a.jenis === 'penutup') adeganPenutup(c, a, t, aset);

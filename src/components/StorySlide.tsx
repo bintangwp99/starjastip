@@ -8,7 +8,7 @@ import type { GayaPoster, KuponStory, Produk, SlideDesain, TemaWarna } from '../
 export const LEBAR_STORY = 1080;
 export const TINGGI_STORY = 1920;
 
-type Hias = 'kota' | 'gurun' | 'pola' | 'bintang';
+type Hias = 'kota' | 'gurun' | 'pola' | 'bintang' | 'tetes' | 'bokeh' | 'konfeti';
 interface Tema {
   latar: string;
   teks: string;
@@ -87,6 +87,39 @@ export const TEMA: Record<TemaWarna, Tema> = {
     logo2: '#3E6A12',
     takik: '#C2DB98',
     hias: 'pola',
+  },
+  cokelat: {
+    latar: 'linear-gradient(165deg,#5B3A1E 0%,#3B2212 55%,#1E0F07 100%)',
+    teks: '#FFF4E0',
+    aksen: '#F1D27A',
+    redup: 'rgba(255,244,224,0.78)',
+    kartu: 'rgba(255,255,255,0.10)',
+    gelap: true,
+    logo2: '#F1D27A',
+    takik: '#3B2212',
+    hias: 'tetes',
+  },
+  ungu: {
+    latar: 'radial-gradient(circle at 30% 20%,#7B3FB0 0%,#2E1350 55%,#12061F 100%)',
+    teks: '#FFFFFF',
+    aksen: '#F9C74F',
+    redup: 'rgba(255,255,255,0.78)',
+    kartu: 'rgba(255,255,255,0.10)',
+    gelap: true,
+    logo2: '#F9C74F',
+    takik: '#2E1350',
+    hias: 'bokeh',
+  },
+  merah: {
+    latar: 'linear-gradient(160deg,#F05454 0%,#C81D25 50%,#7A0C14 100%)',
+    teks: '#FFFFFF',
+    aksen: '#FFD166',
+    redup: 'rgba(255,255,255,0.82)',
+    kartu: 'rgba(255,255,255,0.14)',
+    gelap: true,
+    logo2: '#FFD166',
+    takik: '#C81D25',
+    hias: 'konfeti',
   },
 };
 
@@ -217,6 +250,61 @@ function Hiasan({ t }: { t: Tema }) {
       </svg>
     );
   }
+  if (t.hias === 'tetes') {
+    // lelehan cokelat dari atas + garis emas + remah pistachio
+    const tetes = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ x: 40 + i * 140, p: 70 + ((i * 53) % 90) }));
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }} aria-hidden>
+        <path
+          d={`M0 0 L1080 0 L1080 40 ${tetes
+            .slice()
+            .reverse()
+            .map((d) => `L${d.x + 40} 40 L${d.x + 40} ${d.p} Q${d.x} ${d.p + 50} ${d.x - 40} ${d.p} L${d.x - 40} 40`)
+            .join(' ')} L0 40 Z`}
+          fill="#24130A"
+          opacity={0.85}
+        />
+        <rect x={0} y={1880} width={1080} height={6} fill="rgba(241,210,122,0.5)" />
+        {Array.from({ length: 22 }, (_, i) => (
+          <ellipse key={i} cx={(i * 337) % 1080} cy={300 + ((i * 521) % 1500)} rx={12} ry={7} transform={`rotate(${i * 37} ${(i * 337) % 1080} ${300 + ((i * 521) % 1500)})`} fill="rgba(157,187,94,0.35)" />
+        ))}
+      </svg>
+    );
+  }
+  if (t.hias === 'bokeh') {
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }} aria-hidden>
+        <defs>
+          <radialGradient id="bk1">
+            <stop offset="0%" stopColor="rgba(244,114,182,0.45)" />
+            <stop offset="100%" stopColor="rgba(244,114,182,0)" />
+          </radialGradient>
+          <radialGradient id="bk2">
+            <stop offset="0%" stopColor="rgba(249,199,79,0.40)" />
+            <stop offset="100%" stopColor="rgba(249,199,79,0)" />
+          </radialGradient>
+        </defs>
+        {Array.from({ length: 16 }, (_, i) => (
+          <circle key={i} cx={(i * 293) % 1080} cy={(i * 611) % 1920} r={50 + (i % 4) * 35} fill={`url(#bk${(i % 2) + 1})`} />
+        ))}
+      </svg>
+    );
+  }
+  if (t.hias === 'konfeti') {
+    const warnaK = ['#FFD166', '#FFFFFF', '#06D6A0', '#F4A261'];
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }} aria-hidden>
+        <g transform="translate(540,760)" fill="rgba(255,255,255,0.07)">
+          {Array.from({ length: 12 }, (_, i) => (
+            <path key={i} d="M0 0 L-110 -1700 L110 -1700 Z" transform={`rotate(${i * 30})`} />
+          ))}
+        </g>
+        {Array.from({ length: 44 }, (_, i) => (
+          <rect key={i} x={(i * 149) % 1080} y={(i * 233) % 1920} width={20} height={11} rx={2} fill={warnaK[i % 4]} opacity={0.8} transform={`rotate(${i * 41} ${(i * 149) % 1080} ${(i * 233) % 1920})`} />
+        ))}
+      </svg>
+    );
+  }
   // pola: bintang segi-8 khas Arab di pojok kanan atas & kiri bawah
   const bintang8 = (cx: number, cy: number, r: number, k: string | number) => (
     <g key={k} transform={`translate(${cx},${cy})`} fill="none" stroke={warna} strokeWidth={4}>
@@ -337,6 +425,178 @@ function Poster({ gaya, slide, produk, t, kupon, teksLink, domain }: { gaya: Gay
       <Kupon k={kupon} t={t} kecil />
     </div>
   );
+
+  const tombolTerang = { bg: t.gelap ? '#F1D27A' : '#081530', fg: t.gelap ? '#081530' : '#FFFFFF' };
+
+  if (gaya === 'hero') {
+    // 1 produk jagoan: foto raksasa, lencana harga bintang, judul di kartu kaca yang menumpuk foto.
+    const [utama, ...lain] = produk;
+    return (
+      <>
+        <div style={{ marginBottom: 30 }}>{pita}</div>
+        {utama && (
+          <div style={{ position: 'relative', width: 900 }}>
+            <div style={{ borderRadius: 64, overflow: 'hidden', boxShadow: '0 40px 80px rgba(0,0,0,0.45)', border: `8px solid ${t.aksen}` }}>
+              <FotoProduk p={utama} ukuran={884} radius={0} />
+            </div>
+            {/* lencana harga bentuk bintang */}
+            <div style={{ position: 'absolute', right: -40, top: -50, width: 300, height: 300, transform: 'rotate(10deg)' }}>
+              <svg width={300} height={300} style={{ position: 'absolute', inset: 0 }} aria-hidden>
+                <polygon
+                  points={Array.from({ length: 32 }, (_, i) => {
+                    const r = i % 2 ? 128 : 150;
+                    const a = (i * Math.PI) / 16;
+                    return `${150 + r * Math.cos(a)},${150 + r * Math.sin(a)}`;
+                  }).join(' ')}
+                  fill={tombolTerang.bg}
+                  stroke="#FFFFFF"
+                  strokeWidth={6}
+                />
+              </svg>
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: tombolTerang.fg }}>
+                <span style={{ fontSize: 26, fontWeight: 700 }}>cuma</span>
+                <span style={{ fontSize: hargaRp(utama).length > 10 ? 40 : 46, fontWeight: 900, lineHeight: 1.05 }}>{hargaRp(utama)}</span>
+                <span style={{ fontSize: 20, fontWeight: 600 }}>tanpa ongkir</span>
+              </div>
+            </div>
+            {/* kartu kaca menumpuk bagian bawah foto */}
+            <div
+              style={{
+                position: 'relative',
+                margin: '-150px 40px 0',
+                background: t.gelap ? 'rgba(8,21,48,0.72)' : 'rgba(255,255,255,0.82)',
+                backdropFilter: 'blur(12px)',
+                borderRadius: 44,
+                padding: '30px 36px',
+                boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
+                border: `2px solid ${t.gelap ? 'rgba(255,255,255,0.18)' : 'rgba(8,21,48,0.08)'}`,
+              }}
+            >
+              <h2 style={{ ...judulStyle(t.gelap ? '#FFFFFF' : '#081530', slide.judul.length > 26 ? 62 : 76) }}>{slide.judul}</h2>
+              <p style={{ fontSize: 30, fontWeight: 700, color: t.gelap ? t.aksen : '#A9831F', margin: '12px 0 0' }}>{utama.nama}</p>
+            </div>
+          </div>
+        )}
+        {lain.length > 0 && (
+          <div style={{ marginTop: 26, display: 'flex', gap: 16, alignItems: 'center' }}>
+            <span style={{ fontSize: 28, fontWeight: 700, color: t.redup }}>+ juga ada</span>
+            {lain.slice(0, 3).map((p) => (
+              <div key={p.id} style={{ borderRadius: 999, overflow: 'hidden', border: `4px solid ${t.aksen}` }}>
+                <FotoProduk p={p} ukuran={96} radius={999} />
+              </div>
+            ))}
+          </div>
+        )}
+        <p style={{ fontSize: 30, fontWeight: 700, color: t.teks, marginTop: 22 }}>{KEUNGGULAN.join('  ·  ')}</p>
+        {kotakKupon}
+        <TombolLink t={t} teksLink={teksLink} domain={domain} />
+      </>
+    );
+  }
+
+  if (gaya === 'promo') {
+    // Flyer promo: pita miring, judul KAPITAL tebal, foto dikipas, harga "mulai dari".
+    const termurah = produk.length ? produk.reduce((a, b) => (hitungHargaJual(b.harga_aed) < hitungHargaJual(a.harga_aed) ? b : a)) : null;
+    const kipas = produk.slice(0, 3);
+    return (
+      <>
+        <div style={{ transform: 'rotate(-4deg)', background: tombolTerang.bg, color: tombolTerang.fg, padding: '14px 60px', fontSize: 40, fontWeight: 900, letterSpacing: 6, boxShadow: '0 12px 24px rgba(0,0,0,0.25)' }}>
+          ⚡ {(slide.badge || 'PRE-ORDER DIBUKA').toUpperCase()} ⚡
+        </div>
+        <h2
+          style={{
+            fontFamily: 'Inter, sans-serif',
+            fontWeight: 900,
+            fontSize: slide.judul.length > 22 ? 84 : 104,
+            lineHeight: 1.02,
+            letterSpacing: -2,
+            color: t.teks,
+            textTransform: 'uppercase',
+            textShadow: `6px 6px 0 ${t.gelap ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.6)'}`,
+            margin: '34px 0 0',
+          }}
+        >
+          {slide.judul}
+        </h2>
+        <div style={{ position: 'relative', height: 520, width: 900, marginTop: 30 }}>
+          {kipas.map((p, i) => {
+            const n = kipas.length;
+            const sudut = n === 1 ? 0 : -12 + (24 / (n - 1)) * i;
+            const geser = n === 1 ? 0 : -230 + (460 / (n - 1)) * i;
+            return (
+              <div
+                key={p.id}
+                style={{
+                  position: 'absolute',
+                  left: 450 - 210 + geser,
+                  top: Math.abs(sudut) * 3,
+                  transform: `rotate(${sudut}deg)`,
+                  zIndex: i === Math.floor(n / 2) ? 3 : 1,
+                  borderRadius: 40,
+                  overflow: 'hidden',
+                  border: '8px solid #FFFFFF',
+                  boxShadow: '0 24px 48px rgba(0,0,0,0.35)',
+                }}
+              >
+                <FotoProduk p={p} ukuran={420} radius={0} />
+              </div>
+            );
+          })}
+        </div>
+        {termurah && (
+          <div style={{ marginTop: 10, display: 'flex', alignItems: 'baseline', gap: 18, justifyContent: 'center' }}>
+            <span style={{ fontSize: 40, fontWeight: 800, color: t.redup }}>{produk.length > 1 ? 'mulai' : 'cuma'}</span>
+            <span style={{ fontSize: 96, fontWeight: 900, color: t.aksen, letterSpacing: -2 }}>{hargaRp(termurah)}</span>
+          </div>
+        )}
+        <p style={{ fontSize: 30, fontWeight: 700, color: t.teks, marginTop: 6 }}>✈️ Tanpa ongkir · PO tutup {PO_TUTUP_TEKS}</p>
+        {slide.isi && <p style={{ fontSize: 32, lineHeight: 1.3, color: t.redup, marginTop: 6 }}>{slide.isi}</p>}
+        {kotakKupon}
+        <TombolLink t={t} teksLink={teksLink} domain={domain} />
+      </>
+    );
+  }
+
+  if (gaya === 'kolase') {
+    // Scrapbook: foto polaroid berselotip ditempel acak + judul di pita.
+    const posisi = [
+      { x: 20, y: 20, r: -7 },
+      { x: 470, y: 0, r: 6 },
+      { x: 60, y: 400, r: 5 },
+      { x: 480, y: 380, r: -5 },
+    ];
+    const foto = produk.slice(0, 4);
+    const tinggiKolase = foto.length > 2 ? 800 : 440;
+    return (
+      <>
+        <div style={{ background: t.aksen, color: t.gelap ? '#081530' : '#FFFFFF', padding: '18px 48px', borderRadius: 18, transform: 'rotate(-2deg)', boxShadow: '0 12px 24px rgba(0,0,0,0.2)' }}>
+          <h2 style={{ ...judulStyle(t.gelap ? '#081530' : '#FFFFFF', slide.judul.length > 24 ? 60 : 72) }}>{slide.judul}</h2>
+        </div>
+        <div style={{ position: 'relative', width: 900, height: tinggiKolase, marginTop: 34 }}>
+          {foto.map((p, i) => {
+            const k = posisi[i];
+            return (
+              <div
+                key={p.id}
+                style={{ position: 'absolute', left: k.x, top: k.y, transform: `rotate(${k.r}deg)`, background: '#FFFFFF', padding: '18px 18px 22px', boxShadow: '0 18px 36px rgba(0,0,0,0.3)' }}
+              >
+                {/* selotip */}
+                <span style={{ position: 'absolute', top: -18, left: '50%', marginLeft: -60, width: 120, height: 36, background: 'rgba(241,210,122,0.75)', transform: `rotate(${-k.r * 1.5}deg)` }} />
+                <FotoProduk p={p} ukuran={330} radius={6} />
+                <p style={{ fontFamily: '"Playfair Display", serif', fontSize: 26, fontWeight: 700, color: '#081530', margin: '10px 0 0', width: 330, lineHeight: 1.15, maxHeight: 60, overflow: 'hidden' }}>{p.nama}</p>
+                <p style={{ fontSize: 32, fontWeight: 900, color: '#00732F', margin: '4px 0 0' }}>{hargaRp(p)}</p>
+              </div>
+            );
+          })}
+        </div>
+        {slide.isi && <p style={{ fontSize: 32, lineHeight: 1.3, color: t.redup, marginTop: 20 }}>{slide.isi}</p>}
+        <p style={{ fontSize: 30, fontWeight: 700, color: t.teks, marginTop: 16 }}>{KEUNGGULAN.join('  ·  ')}</p>
+        <div style={{ marginTop: 18 }}>{pita}</div>
+        {kotakKupon}
+        <TombolLink t={t} teksLink={teksLink} domain={domain} />
+      </>
+    );
+  }
 
   if (gaya === 'sorotan') {
     // Satu produk jadi bintang utama (foto besar + stiker harga miring), sisanya baris kecil.

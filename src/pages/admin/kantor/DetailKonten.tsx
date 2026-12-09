@@ -8,8 +8,8 @@ import PanelVideo from './PanelVideo';
 
 const SKALA = 0.25; // pratinjau 270×480
 
-const URUTAN_TEMA: TemaWarna[] = ['navy', 'gurun', 'emas', 'malam', 'pistachio', 'krem'];
-const URUTAN_GAYA: GayaPoster[] = ['klasik', 'sorotan', 'majalah'];
+const URUTAN_TEMA: TemaWarna[] = ['navy', 'gurun', 'emas', 'malam', 'pistachio', 'krem', 'cokelat', 'ungu', 'merah'];
+const URUTAN_GAYA: GayaPoster[] = ['hero', 'promo', 'kolase', 'sorotan', 'majalah', 'klasik'];
 
 export const tglTayang = (t: string) =>
   new Date(`${t}T12:00:00+07:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -212,6 +212,16 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
                 </li>
               ))}
             </ol>
+            {!!t.naskah.drama?.length && (
+              <div className="rounded-xl bg-amber-50 p-3">
+                <p className="mb-1 font-semibold">🎭 Naskah drama untuk video</p>
+                {t.naskah.drama.map((d, i) => (
+                  <p key={i}>
+                    <b>{d.siapa === 'star' ? 'Kak Star' : 'Teman'}:</b> {d.teks}
+                  </p>
+                ))}
+              </div>
+            )}
             <div className="rounded-xl bg-gray-50 p-3">
               <p className="whitespace-pre-wrap">{t.naskah.caption}</p>
               <p className="mt-2 text-navy">{t.naskah.hashtag.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}</p>

@@ -30,6 +30,7 @@ const NAMA_ADEGAN: Record<string, string> = {
   kupon: '🎟️ Kupon kode',
   hitung_mundur: '⏳ Hitung mundur',
   penutup: '🔗 Ajakan pesan',
+  drama: '🎭 Drama',
 };
 
 interface Props {
@@ -199,7 +200,21 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                       {NAMA_ADEGAN[a.jenis] ?? a.jenis} · {a.durasi}s
                     </span>
                     <span>
-                      {a.jenis === 'produk' ? produkMap.get(a.produk_id)?.nama ?? a.teks : a.jenis === 'slide' ? `Slide ${a.slide_ke}` : a.teks}
+                      {a.jenis === 'produk' ? (
+                        produkMap.get(a.produk_id)?.nama ?? a.teks
+                      ) : a.jenis === 'slide' ? (
+                        `Slide ${a.slide_ke}`
+                      ) : a.jenis === 'drama' ? (
+                        <span className="block space-y-0.5">
+                          {(a.dialog ?? []).map((d, j) => (
+                            <span key={j} className="block">
+                              <b>{d.siapa === 'star' ? 'Kak Star' : 'Teman'}:</b> {d.teks}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        a.teks
+                      )}
                     </span>
                   </li>
                 ))}

@@ -872,6 +872,10 @@ async function tulisNaskah(t: Tugas, produk: FaktaProduk[], tutup: Date | null, 
     slides: arr(obj({ judul: str('Maks 45 karakter'), isi: str('Maks 140 karakter') }), n1 ? 'TEPAT 1 slide (poster)' : '3-5 slide story'),
     caption: str('Caption untuk feed/arsip highlight, 2-4 kalimat + ajakan'),
     hashtag: arr({ type: 'string' }, '5-8 hashtag tanpa spasi'),
+    drama: arr(
+      obj({ siapa: { type: 'string', enum: ['star', 'teman'] }, teks: str('Maks 60 karakter, bahasa gaul santai') }),
+      'Naskah drama pendek untuk video Raka, 3-5 baris',
+    ),
   });
   const revisi =
     t.status === 'revisi' && t.naskah
@@ -892,7 +896,9 @@ Ketentuan: ${
     n1
       ? 'TEPAT 1 slide berupa POSTER LENGKAP. judul = headline singkat yang menarik; isi = 1 kalimat ajakan. Info lain (PO tutup, tanpa ongkir, QRIS, foto & harga produk, cara pesan, link) sudah otomatis ada di poster, jangan diulang.'
       : `${jumlahSlide(t)} slide (boleh 3-5). Slide terakhir berisi ajakan memesan lewat link di story${kupon ? ` dan menyebut kode ${kupon.kode}` : ''}.`
-  } Tulis harga dengan format "Rp" seperti di daftar.${revisi}`;
+  } Tulis harga dengan format "Rp" seperti di daftar.
+
+Tulis juga NASKAH DRAMA singkat (kolom drama, 3-5 baris) untuk video kartun Raka. Tokohnya: "star" = Kak Star (perempuan berhijab emas) yang sedang asyik makan/menikmati produk, dan "teman" = temannya (laki-laki) yang penasaran & bingung belinya di mana. Alurnya: teman heran/ngiler dan bertanya → Kak Star menjawab beli di STARJASTIP (tulis kata STARJASTIP persis) → teman senang mau ikut pesan. Lucu, natural, bahasa gaul sopan, tiap baris maks 60 karakter. Jangan menulis harga, jangan klaim berlebihan.${revisi}`;
   const n = await tanyaAi<Record<string, unknown>>(
     `${konteksToko(tutup)}\n\nPeranmu: SEKAR, Penulis Naskah. Kamu menulis naskah IG Story yang singkat, jelas dan menjual tanpa berlebihan.`,
     isi,
@@ -911,15 +917,24 @@ Ketentuan: ${
       .map((h) => potong(h, 40).replace(/\s+/g, ''))
       .filter(Boolean)
       .slice(0, 10),
+    drama: dramaValid(n.drama),
   };
+}
+
+/** Rapikan naskah drama: maks 6 baris, tokoh hanya star/teman. */
+function dramaValid(x: unknown) {
+  return daftar<Record<string, unknown>>(x)
+    .map((d) => ({ siapa: d?.siapa === 'teman' ? 'teman' : 'star', teks: potong(d?.teks, 80) }))
+    .filter((d) => d.teks)
+    .slice(0, 6);
 }
 
 // ---------------------------------------------------------
 // 3) ARKA — Desainer: memilih tata letak tiap slide
 // ---------------------------------------------------------
 const TATA_LETAK = ['sampul', 'produk', 'daftar', 'hitung_mundur', 'ajakan', 'poster'];
-const TEMA_WARNA = ['navy', 'malam', 'emas', 'krem', 'gurun', 'pistachio'];
-const GAYA_POSTER = ['klasik', 'sorotan', 'majalah'];
+const TEMA_WARNA = ['navy', 'malam', 'emas', 'krem', 'gurun', 'pistachio', 'cokelat', 'ungu', 'merah'];
+const GAYA_POSTER = ['hero', 'promo', 'kolase', 'sorotan', 'majalah', 'klasik'];
 
 /** Angka acak stabil dari teks (agar pilihan cadangan tetap beragam antar konten). */
 const acakDari = (teks: string) => [...teks].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
@@ -969,7 +984,10 @@ Tema warna (pilih sesuai suasana produk/momen):
 - krem: putih-krem lembut (bersih, cocok kurma & makanan)
 - gurun: senja gurun oranye + bukit pasir (hangat, khas UAE)
 - pistachio: hijau pistachio (cocok coklat kunafa pistachio)
-Gaya poster: klasik (grid 4 produk), sorotan (1 produk jagoan foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu).
+- cokelat: cokelat pekat + lelehan cokelat & emas (cocok coklat/kurma, kesan premium)
+- ungu: ungu mewah + cahaya bokeh (cocok parfum, oud, bakhoor)
+- merah: merah meriah + konfeti (cocok promo, diskon, urgensi PO hampir tutup)
+Gaya poster (UTAMAKAN hero/promo/kolase yang lebih mencolok; klasik hanya jika produknya banyak): hero (1 produk jagoan foto raksasa + lencana harga berbentuk bintang, judul di kartu kaca), promo (gaya flyer diskon: pita miring, judul KAPITAL tebal, foto produk dikipas, "mulai dari Rp"), kolase (foto-foto polaroid berselotip ditempel acak seperti scrapbook), sorotan (1 produk foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu), klasik (grid 4 produk).
 ${terpakai.size ? `Tampilan yang SUDAH dipakai konten lain di hari yang sama (JANGAN diulang): ${[...terpakai].join(', ')}.\n` : ''}${teksKupon(kupon)}
 ${n1 ? 'Konten ini 1 POSTER: buat TEPAT 1 slide dengan tata_letak "poster".\n' : ''}
 Aturan: jumlah slide sama dengan naskah. Variasikan tema_warna antar slide agar tidak monoton. Ringkas teks naskah agar muat (judul maks 40, isi maks 120 karakter) tanpa mengubah fakta. Jangan menulis harga di teks karena harga sudah ditampilkan otomatis.
@@ -2086,7 +2104,7 @@ Peranmu: PUTRI, Riset Tren. Kamu mencari peluang konten & jualan dari momen kale
 // AI hanya menyusun urutan adegan & teks; website yang menganimasikan dan
 // merekam MP4 (harga, foto & kode referal diambil dari data, bukan dari AI).
 // ---------------------------------------------------------
-const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup'];
+const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup', 'drama'];
 const ANIMASI = ['zoom', 'geser', 'pop', 'ketik', 'putar', 'jatuh'];
 const GAYA_VIDEO = ['navy', 'malam', 'gurun', 'emas', 'pistachio', 'ungu', 'merah'];
 const TATA_LETAK_VIDEO = ['', 'kartu', 'penuh', 'polaroid', 'putar3d', 'split'];
@@ -2097,10 +2115,10 @@ async function buatVideo(db: Db, id: string, arahan: string) {
   const t = data as Tugas;
   t.produk_ids = (t.produk_ids ?? []).map(Number);
   const slides = daftar<Record<string, unknown>>((t.desain as Record<string, unknown> | null)?.slides);
-  if (!slides.length) throw new Error('Konten ini belum didesain Arka, jadi belum bisa dibuat video');
 
   const [{ produk, tutup }, kupon] = await Promise.all([muatToko(db), kuponTugas(db, t)]);
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
+  const dramaSekar = dramaValid((t.naskah as Record<string, unknown> | null)?.drama);
   const schema = obj({
     konsep: str('Konsep video 1 kalimat'),
     gaya: { type: 'string', enum: GAYA_VIDEO, description: 'Gaya warna video' },
@@ -2111,12 +2129,16 @@ async function buatVideo(db: Db, id: string, arahan: string) {
         subteks: str('Teks kecil, maks 70 karakter, boleh kosong'),
         produk_id: { type: 'integer', description: 'Untuk jenis "produk": id produk; selain itu 0' },
         slide_ke: { type: 'integer', description: 'Untuk jenis "slide": nomor slide desain Arka (mulai 1); selain itu 0' },
-        durasi: { type: 'number', description: 'Detik, 1.5 - 4' },
+        durasi: { type: 'number', description: 'Detik, 1.5 - 4 (drama: 2 detik per baris dialog, maks 10)' },
         animasi: { type: 'string', enum: ANIMASI },
         ucapan: str('Hanya untuk adegan pembuka: sapaan maskot Kak Star di balon kata, maks 50 karakter; selain itu kosong'),
         tata_letak: { type: 'string', enum: TATA_LETAK_VIDEO, description: 'Untuk jenis "produk": tata letak adegan; selain itu kosong' },
+        dialog: arr(
+          obj({ siapa: { type: 'string', enum: ['star', 'teman'] }, teks: str('Maks 60 karakter') }),
+          'Hanya untuk jenis "drama": 3-5 baris percakapan; selain itu []',
+        ),
       }),
-      '5-8 adegan, total 12-20 detik',
+      '4-8 adegan, total 12-25 detik',
     ),
   });
   const isi = `Buat skenario VIDEO promosi IG Story/Reels 9:16 (12-20 detik, tanpa suara — musik ditambahkan pemilik di Instagram) dari konten "${t.tema}".
@@ -2124,7 +2146,8 @@ async function buatVideo(db: Db, id: string, arahan: string) {
 Jenis adegan yang bisa dianimasikan website:
 - pembuka: hook besar yang bikin berhenti scroll (adegan PERTAMA, 2-3 detik)
 - produk: 1 produk (foto, nama & harga otomatis dari data). Isi produk_id.
-- slide: menampilkan slide desain Arka nomor slide_ke (ada ${slides.length} slide)
+- drama: adegan kartun 2 tokoh — Kak Star asyik makan produk, temannya bingung beli di mana, lalu Kak Star jawab "beli di STARJASTIP" dan kartu produk + harga muncul otomatis. Isi produk_id & dialog. ${dramaSekar.length ? `PAKAI naskah drama dari Sekar ini (boleh dirapikan sedikit): ${JSON.stringify(dramaSekar)}` : 'Tulis dialog 3-5 baris (siapa: star/teman).'}
+${slides.length ? `- slide: menampilkan poster/slide desain Arka nomor slide_ke (ada ${slides.length} slide). TIDAK WAJIB — pakai maksimal 1 slide, atau tidak sama sekali jika video sudah kuat tanpa poster.` : '- slide: JANGAN dipakai (belum ada desain).'}
 - kupon: kotak kupon kode referal berkedip${kupon ? '' : ' (JANGAN dipakai: konten ini tidak punya kode referal)'}
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
 - penutup: ajakan pesan + link (adegan TERAKHIR)
@@ -2132,6 +2155,7 @@ Video dibawakan maskot kartun "Kak Star" (perempuan berhijab emas): di adegan pe
 Gaya warna video (pilih yang cocok dengan produk/momen${t.video && (t.video as Record<string, unknown>).gaya ? `, dan BERBEDA dari video sebelumnya yang bergaya ${(t.video as Record<string, unknown>).gaya}` : ''}): navy (navy + siluet kota Dubai), malam (langit malam berbintang, mewah), gurun (senja gurun oranye, hangat khas UAE), emas (latar emas glamor, promo besar), pistachio (hijau pistachio + lelehan cokelat, cocok untuk coklat kunafa/Dubai), ungu (ungu mewah + cahaya bokeh, cocok untuk parfum/oud), merah (merah + konfeti, cocok untuk promo/diskon/urgensi).
 Animasi teks: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka), putar (berputar masuk seperti kartu 3D), jatuh (jatuh dari atas lalu memantul).
 Tata letak adegan produk (isi tata_letak, VARIASIKAN — jangan pakai yang sama berturut-turut): kartu (foto persegi di tengah), penuh (foto besar memenuhi layar), polaroid (foto berbingkai miring), putar3d (kartu foto berputar 3D lalu berkilau — paling mencolok), split (foto di atas, panel harga besar di bawah).
+Variasikan struktur video, jangan selalu sama: kadang dibuka dengan drama, kadang produk dulu; poster/slide tidak harus ada.
 Buat video ini terasa BEDA dari video promosi biasa: pilih kombinasi gaya, animasi, dan tata letak yang paling cocok dengan cerita kontennya.
 Jangan menulis harga di teks (harga tampil otomatis). Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
 
@@ -2156,26 +2180,34 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
         jenis,
         teks: potong(a.teks, 60),
         subteks: potong(a.subteks, 100),
-        produk_id: idValid.has(Number(a.produk_id)) ? Number(a.produk_id) : jenis === 'produk' ? (terpilih[0]?.id ?? 0) : 0,
+        produk_id: idValid.has(Number(a.produk_id)) ? Number(a.produk_id) : jenis === 'produk' || jenis === 'drama' ? (terpilih[0]?.id ?? 0) : 0,
         slide_ke: Math.min(slides.length, Math.max(jenis === 'slide' ? 1 : 0, Math.round(Number(a.slide_ke) || 0))),
-        durasi: Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
+        durasi: jenis === 'drama' ? 0 : Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
         animasi: ANIMASI.includes(String(a.animasi)) ? String(a.animasi) : 'zoom',
         ucapan: jenis === 'pembuka' ? potong(a.ucapan, 70) : '',
         tata_letak: jenis === 'produk' && TATA_LETAK_VIDEO.includes(String(a.tata_letak)) ? String(a.tata_letak) : '',
+        dialog: jenis === 'drama' ? (dramaValid(a.dialog).length >= 2 ? dramaValid(a.dialog) : dramaSekar) : [],
       };
     })
-    .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id));
+    .map((a) => (a.jenis === 'drama' ? { ...a, durasi: Math.min(12, Math.max(4, a.dialog.length * 2.1 + 0.4)) } : a))
+    .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id) && (a.jenis !== 'drama' || a.dialog.length >= 2) && (a.jenis !== 'slide' || slides.length));
 
   // Pastikan struktur video selalu lengkap: pembuka → ... → (kupon) → penutup.
   if (adegan[0]?.jenis !== 'pembuka')
-    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '', tata_letak: '' });
-  if (!adegan.some((a) => a.jenis === 'produk' || a.jenis === 'slide'))
-    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '', tata_letak: '' });
+    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '', tata_letak: '', dialog: [] });
+  // Naskah drama Sekar selalu dipakai jika Raka lupa memasukkannya (setelah pembuka).
+  if (dramaSekar.length >= 2 && !adegan.some((a) => a.jenis === 'drama') && terpilih[0])
+    adegan.splice(1, 0, {
+      jenis: 'drama', teks: '', subteks: '', produk_id: terpilih[0].id, slide_ke: 0,
+      durasi: Math.min(12, dramaSekar.length * 2.1 + 0.4), animasi: 'zoom', ucapan: '', tata_letak: '', dialog: dramaSekar,
+    });
+  if (!adegan.some((a) => a.jenis === 'produk' || a.jenis === 'slide' || a.jenis === 'drama'))
+    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '', tata_letak: '', dialog: [] });
   const tanpaPenutup = adegan.filter((a) => a.jenis !== 'penutup');
   if (kupon && !tanpaPenutup.some((a) => a.jenis === 'kupon'))
-    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '' });
+    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '', dialog: [] });
   const penutup = adegan.find((a) => a.jenis === 'penutup') ?? {
-    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '',
+    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '', dialog: [],
   };
   const dibuat = new Date().toISOString();
   const gaya = GAYA_VIDEO.includes(String(hasil.gaya)) ? String(hasil.gaya) : GAYA_VIDEO[acakDari(dibuat) % GAYA_VIDEO.length];
