@@ -21,7 +21,8 @@
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   FREEMODEL_API_KEY   ← (UTAMA) kunci API dari freemodel.in (fm_...), dicoba PALING DULU
-//   FREEMODEL_MODEL     ← (opsional) model FreeModel yang dicoba pertama, mis. claude-haiku-5.5
+//   FREEMODEL_MODEL     ← (opsional) model FreeModel yang dicoba pertama; boleh beberapa dipisah koma,
+//                          mis. claude-haiku-5.5,deepseek-v4.1-flash-1017
 //   OPENROUTER_API_KEY  ← kunci API dari openrouter.ai/keys
 //   OPENROUTER_MODEL    ← (opsional) model yang dicoba PERTAMA
 //   OPENROUTER_MODEL_CADANGAN ← (opsional) model BERBAYAR, dipakai hanya jika
@@ -400,12 +401,17 @@ async function modelFreemodel(): Promise<ModelFm[]> {
     /* pakai cadangan */
   }
   if (!daftar.length) daftar = FM_BAWAAN;
-  const pilihan = Deno.env.get('FREEMODEL_MODEL')?.trim();
-  if (pilihan) {
-    const ada = daftar.find((m) => m.id === pilihan);
-    daftar = [ada ?? { id: pilihan, gambar: true, json: true }, ...daftar.filter((m) => m.id !== pilihan)];
+  // FREEMODEL_MODEL boleh berisi beberapa model dipisah koma, urut sesuai prioritas.
+  // Model yang tidak ada di daftar dianggap teks saja (tidak dipakai untuk membaca gambar).
+  const pilihan = (Deno.env.get('FREEMODEL_MODEL') ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (pilihan.length) {
+    const depan = pilihan.map((id) => daftar.find((m) => m.id === id) ?? { id, gambar: false, json: true });
+    daftar = [...depan, ...daftar.filter((m) => !pilihan.includes(m.id))];
   }
-  daftar = daftar.slice(0, 8);
+  daftar = daftar.slice(0, Math.max(8, pilihan.length));
   cacheFm = { waktu: Date.now(), daftar };
   return daftar;
 }

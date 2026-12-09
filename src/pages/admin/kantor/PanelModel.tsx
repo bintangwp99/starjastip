@@ -65,7 +65,7 @@ export default function PanelModel({ segarkanKe }: { segarkanKe: number }) {
   return (
     <section className="kartu p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">🧠 Status Model AI (OpenRouter)</h2>
+        <h2 className="text-lg font-bold">🧠 Status Model AI</h2>
         <div className="flex gap-2">
           <button className="btn-halus" onClick={muat} disabled={memuat}>
             {memuat ? 'Mengecek...' : '🔄 Cek ulang'}
