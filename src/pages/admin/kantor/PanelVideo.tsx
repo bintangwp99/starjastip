@@ -10,12 +10,14 @@ import {
   formatRekaman,
   gambarFrame,
   H,
+  paletDunia,
   putar,
   siapkanAset,
   W,
   type AsetVideo,
 } from '../../../lib/videoPromo';
 import type { GayaVideo } from '../../../lib/types';
+import type { Dunia3D } from '../../../lib/video3d';
 
 const NAMA_GAYA: Record<GayaVideo, string> = { navy: '🌃 Navy + kota Dubai', malam: '✨ Malam berbintang', gurun: '🏜️ Senja gurun', emas: '👑 Emas glamor',
   pistachio: '🍫 Pistachio & cokelat',
@@ -53,6 +55,8 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [merekam, setMerekam] = useState(false);
   const [progres, setProgres] = useState(0);
   const [maskot, setMaskot] = useState(true);
+  const [mode3d, setMode3d] = useState(false);
+  const dunia = useRef<Dunia3D | null>(null);
   const video = t.video ?? null;
   // Variasi tampilan: gaya warna (otomatis = pilihan Raka) & angka acak untuk tata letak/transisi.
   const [gayaPilih, setGayaPilih] = useState<GayaVideo | ''>('');
@@ -61,7 +65,14 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const total = video ? durasiTotal(video.adegan) : 0;
   const mp4 = (formatRekaman() ?? '').startsWith('video/mp4');
 
-  useEffect(() => () => kendali.current?.berhenti(), []);
+  useEffect(
+    () => () => {
+      kendali.current?.berhenti();
+      dunia.current?.buang();
+      dunia.current = null;
+    },
+    [],
+  );
 
   // Gambar diam (detik ke-1,6) sebagai pratinjau setiap kali tampilan diganti.
   useEffect(() => {
@@ -77,7 +88,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
       batal = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video, gaya, acak, maskot, memutar, merekam]);
+  }, [video, gaya, acak, maskot, mode3d, memutar, merekam]);
 
   function gantiTampilan(ubah: () => void) {
     kendali.current?.berhenti();
@@ -106,7 +117,18 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
         if (el) slide.push(await toCanvas(el, { width: LEBAR_STORY, height: TINGGI_STORY, pixelRatio: 1, cacheBust: true }));
       }
     }
+    let d: Dunia3D | null = null;
+    if (mode3d) {
+      // Three.js dimuat hanya saat Mode 3D dipakai
+      if (!dunia.current) {
+        const { Dunia3D } = await import('../../../lib/video3d');
+        dunia.current = new Dunia3D();
+      }
+      d = dunia.current;
+      d.siapkan(gaya, paletDunia(gaya), fotoProduk);
+    }
     return {
+      dunia: d,
       produk: produkMap,
       fotoProduk,
       slide,
@@ -160,7 +182,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     setMerekam(false);
   }
 
-  if (!t.desain?.slides?.length) return null;
+  if (!t.naskah && !t.desain?.slides?.length) return null;
 
   return (
     <div className="rounded-2xl border border-rose-100 bg-rose-50/40 p-4">
@@ -250,6 +272,15 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                   disabled={merekam}
                 />
                 🧕 Tampilkan maskot <b>Kak Star</b> (melambai, menunjuk produk, bersorak)
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={mode3d}
+                  onChange={(e) => gantiTampilan(() => setMode3d(e.target.checked))}
+                  disabled={merekam}
+                />
+                🎥 <b>Mode 3D</b> — panggung, tokoh & produk 3D dengan kamera bergerak (rekam di laptop agar lancar)
               </label>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-garis" onClick={pratinjau} disabled={merekam}>

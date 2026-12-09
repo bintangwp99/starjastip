@@ -13,6 +13,7 @@ import { PO_TUTUP } from '../config/toko';
 import { formatRupiah, hitungHargaJual } from './harga';
 import { balonKata, gambarMaskot, RUPA_TEMAN } from './maskot';
 import type { AdeganVideo, GayaVideo, KuponStory, Produk, TataLetakVideo } from './types';
+import type { Dunia3D, Proyeksi } from './video3d';
 
 export const W = 1080;
 export const H = 1920;
@@ -31,6 +32,8 @@ export interface AsetVideo {
   gaya: GayaVideo;
   /** Penentu variasi tata letak & transisi. */
   acak: number;
+  /** Mode 3D: dunia Three.js yang dirender di belakang teks (null = 2D). */
+  dunia?: Dunia3D | null;
 }
 
 // ---------- palet tiap gaya ----------
@@ -909,7 +912,7 @@ function adeganPenutup(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, a
  * Dialog tampil bergantian di balon kata; saat STARJASTIP disebut (atau baris
  * terakhir), kartu produk + harga asli muncul di atas.
  */
-function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, proj?: Proyeksi | null) {
   const dialog = (a.dialog ?? []).filter((d) => d.teks);
   const n = Math.max(1, dialog.length);
   const per = Math.max(0.8, (a.durasi - 0.3) / n);
@@ -924,18 +927,24 @@ function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, ase
   const tinggi = 600;
   const bicaraStar = baris?.siapa === 'star' && tBaris > 0.15;
   const bicaraTeman = baris?.siapa === 'teman' && tBaris > 0.15;
-  const star = gambarMaskot(c, {
+  const star = proj
+    ? { kepalaX: proj.star?.x ?? 300, kepalaY: (proj.star?.y ?? 1000) + 20 }
+    : gambarMaskot(c, {
     x: 300, y: yKaki, tinggi, t,
     pose: sudahJawab && bicaraStar ? 'tunjuk' : 'makan',
     bicara: bicaraStar,
     masuk: t / 0.5,
   });
-  const teman = gambarMaskot(c, {
+  const teman = proj
+    ? { kepalaX: proj.teman?.x ?? 790, kepalaY: (proj.teman?.y ?? 1000) + 20 }
+    : gambarMaskot(c, {
     x: 790, y: yKaki, tinggi, t, cermin: true, rupa: RUPA_TEMAN,
     pose: sudahJawab && ke > titikJawab ? 'sorak' : 'bingung',
     bicara: bicaraTeman,
     masuk: (t - 0.2) / 0.5,
   });
+
+  if (proj?.temanBingung && proj.teman) tandaTanya(c, proj.teman.x + 30, proj.teman.y - 30, t);
 
   // kartu produk muncul setelah STARJASTIP disebut
   const p = aset.produk.get(a.produk_id);
@@ -972,6 +981,58 @@ function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, ase
   }
 }
 
+/** Tanda tanya melayang (tokoh bingung di mode 3D). */
+function tandaTanya(c: CanvasRenderingContext2D, x: number, y: number, t: number) {
+  c.save();
+  c.font = '900 96px Inter, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.lineWidth = 8;
+  c.strokeStyle = 'rgba(0,0,0,0.35)';
+  c.fillStyle = '#FFFFFF';
+  for (let i = 0; i < 2; i++) {
+    const yy = y - i * 50 + Math.sin(t * 3 + i * 1.5) * 14;
+    c.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin(t * 2 + i));
+    c.strokeText('?', x + i * 60, yy);
+    c.fillText('?', x + i * 60, yy);
+  }
+  c.restore();
+}
+
+/** Mode 3D: produk berputar di podium 3D, di sini cukup nama & harga di bawah. */
+function produkTeks3D(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  const p = aset.produk.get(a.produk_id);
+  const g = c.createLinearGradient(0, 1150, 0, 1720);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, P.latar[0]);
+  c.save();
+  c.globalAlpha = 0.85;
+  c.fillStyle = g;
+  c.fillRect(0, 1150, W, 570);
+  c.restore();
+  const q = keluar((t - 0.4) / 0.5);
+  c.save();
+  c.globalAlpha *= q;
+  c.translate(0, (1 - q) * 60);
+  const akhir = teksTengah(c, a.teks || p?.nama || '', 1300, { ukuran: 62, warna: P.teks, maksBaris: 2 });
+  if (p) {
+    const s = pantul((t - 0.7) / 0.5);
+    c.save();
+    c.translate(W / 2, akhir + 70);
+    c.scale(s, s);
+    pil(c, formatRupiah(hitungHargaJual(p.harga_aed)), 0, 0, 62);
+    c.restore();
+    teksTengah(c, a.subteks || 'sudah termasuk jasa titip', akhir + 175, { ukuran: 34, font: 'isi', tebal: 600, warna: P.redup, maksBaris: 1 });
+  }
+  c.restore();
+}
+
+/** Warna gaya untuk dunia 3D. */
+export const paletDunia = (gaya: GayaVideo) => {
+  const p = PALET[gaya] ?? PALET.navy;
+  return { latar: p.latar, aksen: p.aksen, kilau: p.kilau };
+};
+
 // ---------- garis waktu ----------
 const TRANSISI = 0.4; // detik transisi antar adegan
 const JENIS_TRANSISI = ['pudar', 'geser', 'zoom', 'tirai', 'putar', 'lingkaran'] as const;
@@ -984,7 +1045,24 @@ function varianProduk(a: AdeganVideo, i: number) {
 
 export const durasiTotal = (adegan: AdeganVideo[]) => adegan.reduce((s, a) => s + a.durasi, 0);
 
-function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, i: number) {
+function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, i: number, proj: Proyeksi | null = null) {
+  if (proj) {
+    // Mode 3D: tokoh & produk sudah dirender 3D, di sini hanya teks/balon/kartu.
+    if (a.jenis !== 'slide') logo(c);
+    if (a.jenis === 'slide') adeganSlide(c, a, t, { ...aset, maskot: true });
+    else if (a.jenis === 'produk') produkTeks3D(c, a, t, aset);
+    else if (a.jenis === 'drama') adeganDrama(c, a, t, aset, proj);
+    else if (a.jenis === 'kupon') adeganKupon(c, a, t, { ...aset, maskot: false });
+    else if (a.jenis === 'hitung_mundur') adeganHitungMundur(c, a, t, { ...aset, maskot: false });
+    else if (a.jenis === 'penutup') adeganPenutup(c, a, t, aset);
+    else {
+      adeganPembuka(c, a, t, { ...aset, maskot: true });
+      if (proj.star)
+        balonKata(c, 520, proj.star.y + 60, 500, a.ucapan || 'Halo Kak! 👋 Oleh-oleh asli UAE nih!', proj.star.x + 90, proj.star.y + 160, (t - 0.7) / 0.35);
+    }
+    if (a.jenis !== 'slide') footer(c);
+    return;
+  }
   if (a.jenis !== 'slide') logo(c);
   if (a.jenis === 'slide') adeganSlide(c, a, t, aset);
   else if (a.jenis === 'produk') adeganProduk(c, a, t, aset, varianProduk(a, i));
@@ -1029,7 +1107,21 @@ function maskotAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, va
 export function gambarFrame(c: CanvasRenderingContext2D, adegan: AdeganVideo[], aset: AsetVideo, waktu: number) {
   P = PALET[aset.gaya] ?? PALET.navy;
   ACAK = aset.acak;
-  latar(c, waktu);
+  let proj: Proyeksi | null = null;
+  if (aset.dunia && adegan.length) {
+    // cari adegan aktif, render dunia 3D-nya sebagai latar
+    let m = 0;
+    let k = 0;
+    for (; k < adegan.length - 1 && waktu >= m + adegan[k].durasi; k++) m += adegan[k].durasi;
+    const tk = waktu - m;
+    proj = aset.dunia.render(adegan, k, tk, waktu);
+    c.drawImage(aset.dunia.kanvas, 0, 0, W, H);
+    if (k > 0 && tk < 0.18) {
+      // kilatan putih singkat saat pindah adegan (potongan kamera)
+      c.fillStyle = `rgba(255,255,255,${0.55 * (1 - tk / 0.18)})`;
+      c.fillRect(0, 0, W, H);
+    }
+  } else latar(c, waktu);
   let mulai = 0;
   for (let i = 0; i < adegan.length; i++) {
     const a = adegan[i];
@@ -1063,7 +1155,7 @@ export function gambarFrame(c: CanvasRenderingContext2D, adegan: AdeganVideo[], 
           c.clip();
         } else c.globalAlpha = 1 - k;
       }
-      gambarAdegan(c, a, t, aset, i);
+      gambarAdegan(c, a, t, aset, i, proj);
       c.restore();
       return;
     }
