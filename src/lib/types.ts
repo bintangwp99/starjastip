@@ -10,6 +10,10 @@ export interface Produk {
   label: string | null;
   aktif: boolean;
   dibuat_pada: string;
+  /** Produk dengan grup sama tampil sebagai 1 kartu berpilihan (mis. ukuran parfum). */
+  grup?: string | null;
+  /** Label pilihan, mis. '30 ml'. */
+  varian?: string | null;
 }
 
 export type StatusPesanan =

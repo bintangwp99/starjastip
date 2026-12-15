@@ -5,6 +5,7 @@ import { HeaderHalaman, KotakError, Kosong, Spinner } from '../components/Umum';
 import { EMOJI_KATEGORI, KATEGORI } from '../config/toko';
 import { usePoStatus } from '../hooks/usePoStatus';
 import { useProdukAktif } from '../hooks/useProduk';
+import type { Produk } from '../lib/types';
 import { cn } from '../lib/util';
 
 export default function Katalog() {
@@ -28,6 +29,24 @@ export default function Katalog() {
         (!q || p.nama.toLowerCase().includes(q) || (p.deskripsi ?? '').toLowerCase().includes(q)),
     );
   }, [produk, kategori, cari]);
+
+  // Produk satu grup (mis. parfum 30 ml & 50 ml) digabung jadi 1 kartu, urut dari termurah.
+  const kartu = useMemo(() => {
+    const peta = new Map<string, Produk[]>();
+    const urutan: Produk[][] = [];
+    for (const p of hasil) {
+      const k = p.grup ? `g:${p.grup}` : `id:${p.id}`;
+      let isi = peta.get(k);
+      if (!isi) {
+        isi = [];
+        peta.set(k, isi);
+        urutan.push(isi);
+      }
+      isi.push(p);
+    }
+    for (const isi of urutan) isi.sort((a, b) => a.harga_aed - b.harga_aed);
+    return urutan;
+  }, [hasil]);
 
   return (
     <>
@@ -84,7 +103,7 @@ export default function Katalog() {
         ) : (
           <>
             <p className="mb-4 text-sm text-gray-500">
-              Menampilkan <b className="text-navy">{hasil.length}</b> produk
+              Menampilkan <b className="text-navy">{kartu.length}</b> produk
               {kategori !== 'Semua' && (
                 <>
                   {' '}
@@ -93,8 +112,8 @@ export default function Katalog() {
               )}
             </p>
             <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-              {hasil.map((p) => (
-                <ProductCard key={p.id} produk={p} poTutup={tutup} />
+              {kartu.map((isi) => (
+                <ProductCard key={isi[0].id} pilihan={isi} poTutup={tutup} />
               ))}
             </div>
           </>

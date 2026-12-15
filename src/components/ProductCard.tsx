@@ -5,6 +5,7 @@ import { formatAed, formatRupiah, hitungHargaJual } from '../lib/harga';
 import type { Produk } from '../lib/types';
 import GambarProduk from './GambarProduk';
 import ModalProduk from './ModalProduk';
+import { cn } from '../lib/util';
 import PengaturQty from './PengaturQty';
 
 export function BadgeLabel({ label }: { label: string }) {
@@ -17,13 +18,42 @@ export function BadgeLabel({ label }: { label: string }) {
   );
 }
 
-export default function ProductCard({ produk, poTutup }: { produk: Produk; poTutup: boolean }) {
+/**
+ * Kartu produk. `pilihan` = 1 produk, atau beberapa produk satu grup (mis. parfum 30 ml & 50 ml)
+ * yang tampil sebagai 1 kartu dengan tombol pilihan. Tiap pilihan tetap produk tersendiri di
+ * database, jadi harganya tetap dihitung ulang di server.
+ */
+export default function ProductCard({ pilihan, poTutup }: { pilihan: Produk[]; poTutup: boolean }) {
+  const [idx, setIdx] = useState(0);
+  const produk = pilihan[Math.min(idx, pilihan.length - 1)];
+  const banyak = pilihan.length > 1;
+  const judul = banyak && produk.grup ? produk.grup : produk.nama;
   const { qtyDi, tambah, ubahQty } = useCart();
   const toast = useToast();
   const qty = qtyDi(produk.id);
   const habis = !produk.aktif || produk.stok <= 0;
   const maks = Math.min(QTY_MAKS, produk.stok);
   const [detail, setDetail] = useState(false);
+
+  const tombolPilihan = banyak ? (
+    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pilih ukuran">
+      {pilihan.map((p, i) => (
+        <button
+          key={p.id}
+          type="button"
+          role="radio"
+          aria-checked={i === idx}
+          onClick={() => setIdx(i)}
+          className={cn(
+            'min-h-[32px] rounded-full px-3 text-xs font-semibold transition',
+            i === idx ? 'bg-navy text-white shadow' : 'bg-white text-gray-600 ring-1 ring-navy/15 hover:ring-emas',
+          )}
+        >
+          {p.varian ?? p.nama}
+        </button>
+      ))}
+    </div>
+  ) : null;
 
   const aksi = habis ? (
     <button className="btn-halus w-full" disabled>
@@ -54,12 +84,18 @@ export default function ProductCard({ produk, poTutup }: { produk: Produk; poTut
 
   return (
     <>
-      <ModalProduk produk={detail ? produk : null} onTutup={() => setDetail(false)} aksi={aksi} />
+      <ModalProduk
+        produk={detail ? produk : null}
+        judul={judul}
+        pilihan={tombolPilihan}
+        onTutup={() => setDetail(false)}
+        aksi={aksi}
+      />
       <div className="kartu group flex flex-col overflow-hidden transition duration-300 hover:-translate-y-1 hover:shadow-angkat">
         <button
           type="button"
           onClick={() => setDetail(true)}
-          aria-label={`Lihat detail ${produk.nama}`}
+          aria-label={`Lihat detail ${judul}`}
           className="relative block aspect-square cursor-pointer overflow-hidden text-left"
         >
           <GambarProduk
@@ -91,9 +127,10 @@ export default function ProductCard({ produk, poTutup }: { produk: Produk; poTut
           <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-emas-dark">{produk.kategori}</p>
           <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] font-sans text-sm font-semibold leading-snug text-teks">
             <button type="button" onClick={() => setDetail(true)} className="text-left hover:text-navy hover:underline">
-              {produk.nama}
+              {judul}
             </button>
           </h3>
+          {tombolPilihan && <div className="mt-2">{tombolPilihan}</div>}
           {/* Harga jual = harga AED × kurs + fee jastip (lihat src/lib/harga.ts) */}
           <p className="mt-2 text-lg font-extrabold text-navy sm:text-xl">
             {formatRupiah(hitungHargaJual(produk.harga_aed))}

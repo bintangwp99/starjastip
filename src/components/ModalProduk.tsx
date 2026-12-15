@@ -18,10 +18,16 @@ function pisahDeskripsi(p: Produk): { utama: string; catatan: string | null } {
 /** Pop-up detail produk: foto besar, harga, keterangan lengkap, dan tombol aksi. */
 export default function ModalProduk({
   produk,
+  judul,
+  pilihan,
   onTutup,
   aksi,
 }: {
   produk: Produk | null;
+  /** Nama tampilan (untuk produk berpilihan: nama tanpa ukuran). */
+  judul?: string;
+  /** Tombol pilihan ukuran/varian (opsional). */
+  pilihan?: ReactNode;
   onTutup: () => void;
   aksi: ReactNode;
 }) {
@@ -80,8 +86,9 @@ export default function ModalProduk({
         <div className="overflow-y-auto p-5">
           <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-emas-dark">{produk.kategori}</p>
           <h2 id="judul-produk" className="mt-1 text-lg font-bold leading-snug text-teks">
-            {produk.nama}
+            {judul ?? produk.nama}
           </h2>
+          {pilihan && <div className="mt-3">{pilihan}</div>}
           <p className="mt-2 text-2xl font-extrabold text-navy">{formatRupiah(hitungHargaJual(produk.harga_aed))}</p>
           <p className="text-xs text-gray-500">Harga asli {formatAed(produk.harga_aed)} · sudah termasuk jasa titip</p>
 
