@@ -76,7 +76,7 @@ $$;
 revoke all on function public.catat_kunjungan(text, text, text, text, text, text, text) from public;
 grant execute on function public.catat_kunjungan(text, text, text, text, text, text, text) to anon, authenticated;
 
--- ---------- Statistik untuk dashboard admin ----------
+-- ---------- Statistik untuk dashboard staf (admin & kasir) ----------
 -- p_hari: rentang hari terakhir (1–180). Tanggal dihitung dalam WIB.
 create or replace function public.statistik_pengunjung(p_hari int default 7)
 returns jsonb
@@ -91,7 +91,8 @@ declare
   v_mulai timestamptz := ((v_hari_ini - (v_hari - 1))::timestamp at time zone 'Asia/Jakarta');
   v_hasil jsonb;
 begin
-  if not public.admin_terverifikasi() then
+  -- Admin & kasir boleh melihat statistik pengunjung.
+  if not public.staf_terverifikasi() then
     raise exception 'Akses ditolak';
   end if;
 

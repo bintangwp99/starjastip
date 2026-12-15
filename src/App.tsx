@@ -81,9 +81,10 @@ export default function App() {
             <Route path="referal" element={<Referal />} />
             {/* Kasir boleh memakai Kantor AI; setelan tertentu khusus admin */}
             <Route path="kantor-ai" element={<KantorAi />} />
+            {/* Statistik pengunjung web: admin & kasir */}
+            <Route path="pengunjung" element={<Pengunjung />} />
             {/* Khusus admin */}
             <Route element={<HanyaAdmin />}>
-              <Route path="pengunjung" element={<Pengunjung />} />
               <Route path="rekap" element={<RekapBelanja />} />
               <Route path="harga" element={<RincianHarga />} />
               <Route path="produk" element={<DaftarProduk />} />

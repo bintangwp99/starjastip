@@ -8,7 +8,7 @@ const MENU = [
   { ke: '/admin', teks: 'Pesanan', end: true, hanyaAdmin: false },
   { ke: '/admin/kantor-ai', teks: '🤖 Kantor AI', end: false, hanyaAdmin: false },
   { ke: '/admin/referal', teks: 'Referal & Komisi', end: false, hanyaAdmin: false },
-  { ke: '/admin/pengunjung', teks: '📊 Pengunjung', end: false, hanyaAdmin: true },
+  { ke: '/admin/pengunjung', teks: '📊 Pengunjung', end: false, hanyaAdmin: false },
   { ke: '/admin/rekap', teks: 'Rekap Belanja', end: false, hanyaAdmin: true },
   { ke: '/admin/produk', teks: 'Produk', end: false, hanyaAdmin: true },
   { ke: '/admin/harga', teks: '🧮 Rincian Harga', end: false, hanyaAdmin: true },
