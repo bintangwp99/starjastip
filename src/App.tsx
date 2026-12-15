@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import AdminGuard, { HanyaAdmin } from './components/AdminGuard';
 import AdminLayout from './components/AdminLayout';
+import CatatKunjungan from './components/CatatKunjungan';
 import Layout from './components/Layout';
 import SimpanReferal from './components/SimpanReferal';
 import { Kosong, Spinner } from './components/Umum';
@@ -26,6 +27,7 @@ const KelolaStaf = lazy(() => import('./pages/admin/KelolaStaf'));
 const Login = lazy(() => import('./pages/admin/Login'));
 const RekapBelanja = lazy(() => import('./pages/admin/RekapBelanja'));
 const Referal = lazy(() => import('./pages/admin/Referal'));
+const Pengunjung = lazy(() => import('./pages/admin/Pengunjung'));
 
 function GulirKeAtas() {
   const { pathname } = useLocation();
@@ -52,6 +54,7 @@ export default function App() {
     <>
       <GulirKeAtas />
       <SimpanReferal />
+      <CatatKunjungan />
       <Suspense fallback={<Spinner />}>
       <Routes>
         <Route element={<Layout />}>
@@ -80,6 +83,7 @@ export default function App() {
             <Route path="kantor-ai" element={<KantorAi />} />
             {/* Khusus admin */}
             <Route element={<HanyaAdmin />}>
+              <Route path="pengunjung" element={<Pengunjung />} />
               <Route path="rekap" element={<RekapBelanja />} />
               <Route path="harga" element={<RincianHarga />} />
               <Route path="produk" element={<DaftarProduk />} />

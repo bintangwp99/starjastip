@@ -9,6 +9,7 @@ const POIN: { judul: string; isi: string[] }[] = [
     isi: [
       'Saat memesan: nama, nomor WhatsApp, email (opsional), alamat pengiriman, dan isi pesanan.',
       'Saat menghubungi kami lewat WhatsApp: nomor WhatsApp, nama profil WhatsApp, dan isi percakapan.',
+      'Saat membuka website: halaman yang dibuka, situs asal (mis. instagram.com), dan jenis perangkat (HP/laptop), dengan ID acak yang disimpan di browser Anda. Kami tidak mencatat alamat IP atau nama Anda. Data ini hanya untuk statistik jumlah pengunjung dan dihapus setelah 180 hari.',
     ],
   },
   {
