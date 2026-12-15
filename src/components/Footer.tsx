@@ -1,11 +1,16 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { NAMA_TOKO } from '../config/toko';
 import { linkWaAdmin } from '../lib/util';
 import { Logo } from './Navbar';
 import { BenderaUAE } from './Umum';
+import ModalSyarat from './ModalSyarat';
 
 export default function Footer() {
+  const [syarat, setSyarat] = useState(false);
   return (
+    <>
+    <ModalSyarat buka={syarat} onTutup={() => setSyarat(false)} />
     <footer className="relative mt-20 overflow-hidden bg-navy-deeper text-white/80">
       <div className="pola-arab pointer-events-none absolute inset-0 opacity-[0.06]" />
       <div className="h-1 bg-gradient-to-r from-emas via-emas-terang to-emas" />
@@ -22,7 +27,7 @@ export default function Footer() {
             <li><Link to="/katalog" className="transition hover:text-emas-terang">Katalog</Link></li>
             <li><Link to="/keranjang" className="transition hover:text-emas-terang">Keranjang</Link></li>
             <li><Link to="/cek-pesanan" className="transition hover:text-emas-terang">Cek Status Pesanan</Link></li>
-            <li><Link to="/syarat" className="transition hover:text-emas-terang">Syarat &amp; Ketentuan</Link></li>
+            <li><button type="button" onClick={() => setSyarat(true)} className="transition hover:text-emas-terang">Syarat &amp; Ketentuan</button></li>
             <li><Link to="/privasi" className="transition hover:text-emas-terang">Kebijakan Privasi</Link></li>
           </ul>
         </div>
@@ -38,5 +43,6 @@ export default function Footer() {
         © {new Date().getFullYear()} {NAMA_TOKO} · Oleh-oleh asli dari UAE <BenderaUAE className="ml-1 h-2.5 w-4 align-[-1px]" />
       </div>
     </footer>
+    </>
   );
 }

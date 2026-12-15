@@ -9,7 +9,6 @@ const MENU = [
   { ke: '/', teks: 'Beranda' },
   { ke: '/katalog', teks: 'Katalog' },
   { ke: '/cek-pesanan', teks: 'Cek Pesanan' },
-  { ke: '/syarat', teks: 'Syarat' },
 ];
 
 export function BannerPo() {

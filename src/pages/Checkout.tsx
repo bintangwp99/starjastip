@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { JudulHalaman, LabelTanpaOngkir } from '../components/Umum';
+import ModalSyarat from '../components/ModalSyarat';
 import { METODE_BAYAR, PROVINSI, WA_ADMIN_TAMPIL } from '../config/toko';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
@@ -71,6 +72,7 @@ export default function Checkout() {
   const navigate = useNavigate();
   const [form, setForm] = useState<Form>(FORM_AWAL);
   const [error, setError] = useState<Partial<Record<keyof Form, string>>>({});
+  const [bukaSyarat, setBukaSyarat] = useState(false);
   const [mengirim, setMengirim] = useState(false);
   const [errorKirim, setErrorKirim] = useState<string | null>(null);
   const terkirim = useRef(false);
@@ -291,13 +293,21 @@ export default function Checkout() {
               />
               <span className="text-sm">
                 Saya sudah membaca dan menyetujui{' '}
-                <Link to="/syarat" target="_blank" className="font-semibold text-navy underline">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setBukaSyarat(true);
+                  }}
+                  className="font-semibold text-navy underline"
+                >
                   Syarat &amp; Ketentuan jastip
-                </Link>
+                </button>
                 .
               </span>
             </label>
             {error.setuju && <p className="mt-1 text-sm text-red-600">{error.setuju}</p>}
+            <ModalSyarat buka={bukaSyarat} onTutup={() => setBukaSyarat(false)} onSetuju={() => set('setuju', true)} />
           </div>
         </div>
 
