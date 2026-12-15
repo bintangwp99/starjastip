@@ -461,12 +461,17 @@ export class Dunia3D {
         const dialog = (a.dialog ?? []).filter((d) => d.teks);
         const n = Math.max(1, dialog.length);
         const per = Math.max(0.8, (a.durasi - 0.3) / n);
-        const ke = Math.min(n - 1, Math.floor(t / per));
+        const wb = a.waktu_baris && a.waktu_baris.length === n ? a.waktu_baris : null;
+        let ke = Math.min(n - 1, Math.floor(t / per));
+        if (wb) {
+          ke = 0;
+          while (ke < n - 1 && t >= wb[ke + 1]) ke++;
+        }
         const baris = dialog[ke];
         const sebut = dialog.findIndex((d) => /star\s*jastip/i.test(d.teks));
         const titikJawab = sebut >= 0 ? sebut : n - 1;
         const sudahJawab = ke >= titikJawab;
-        const tBaris = t - ke * per;
+        const tBaris = wb ? t - wb[ke] : t - ke * per;
         const bicaraStar = baris?.siapa === 'star' && tBaris > 0.15;
         const bicaraTeman = baris?.siapa === 'teman' && tBaris > 0.15;
         star.akar.visible = true;

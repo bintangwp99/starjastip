@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { LEBAR_STORY, TINGGI_STORY } from '../../../components/StorySlide';
 import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
-import type { Produk, TugasKonten } from '../../../lib/types';
+import { narasiAdegan, siapkanSuara, type KlipSuara } from '../../../lib/suaraVideo';
+import type { AdeganVideo, Produk, TugasKonten } from '../../../lib/types';
 import {
   acakDari,
   DAFTAR_GAYA_VIDEO,
@@ -62,14 +63,25 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [gayaPilih, setGayaPilih] = useState<GayaVideo | ''>('');
   const [acak, setAcak] = useState(() => acakDari(video?.dibuat_pada ?? t.id));
   const gaya: GayaVideo = gayaPilih || video?.gaya || DAFTAR_GAYA_VIDEO[acak % DAFTAR_GAYA_VIDEO.length];
-  const total = video ? durasiTotal(video.adegan) : 0;
-  const mp4 = (formatRekaman() ?? '').startsWith('video/mp4');
+  // Suara narasi (Gemini TTS). Adegan disalin dengan durasi yang disesuaikan panjang suara.
+  const [suara, setSuara] = useState<{ adegan: AdeganVideo[]; klip: KlipSuara[] } | null>(null);
+  const [pakaiSuara, setPakaiSuara] = useState(true);
+  const [membuatSuara, setMembuatSuara] = useState<string | null>(null);
+  const ctxAudio = useRef<AudioContext | null>(null);
+  const aktifSuara = pakaiSuara && suara ? suara : null;
+  const adeganPakai = aktifSuara?.adegan ?? video?.adegan ?? [];
+  const total = video ? durasiTotal(adeganPakai) : 0;
+  const mp4 = (formatRekaman(!!aktifSuara) ?? '').startsWith('video/mp4');
+
+  // Skenario baru → suara lama tidak berlaku lagi.
+  useEffect(() => setSuara(null), [video?.dibuat_pada]);
 
   useEffect(
     () => () => {
       kendali.current?.berhenti();
       dunia.current?.buang();
       dunia.current = null;
+      void ctxAudio.current?.close();
     },
     [],
   );
@@ -81,14 +93,14 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     aset()
       .then((a) => {
         const c = canvasRef.current?.getContext('2d');
-        if (!batal && c) gambarFrame(c, video.adegan, a, 1.6);
+        if (!batal && c) gambarFrame(c, adeganPakai, a, 1.6);
       })
       .catch(() => undefined);
     return () => {
       batal = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video, gaya, acak, maskot, mode3d, memutar, merekam]);
+  }, [video, suara, pakaiSuara, gaya, acak, maskot, mode3d, memutar, merekam]);
 
   function gantiTampilan(ubah: () => void) {
     kendali.current?.berhenti();
@@ -107,11 +119,43 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     onTugasBaru(data.tugas);
   }
 
+  function audio() {
+    if (!ctxAudio.current) ctxAudio.current = new AudioContext();
+    return ctxAudio.current;
+  }
+
+  async function buatSuara() {
+    if (!video) return;
+    gantiTampilan(() => undefined);
+    setMembuatSuara('Menyiapkan...');
+    onSibuk(true);
+    try {
+      const ctx = audio();
+      await ctx.resume();
+      const hasil = await siapkanSuara(video.adegan, produkMap, ctx, (n, dari) => setMembuatSuara(`Membuat suara ${n}/${dari}...`));
+      setSuara(hasil);
+      setPakaiSuara(true);
+      toast('Suara narasi siap 🔊 Putar pratinjau untuk mendengar');
+    } catch (e) {
+      toast((e as Error).message || 'Gagal membuat suara', 'error');
+    }
+    onSibuk(false);
+    setMembuatSuara(null);
+  }
+
+  /** Opsi suara untuk pemutar (null jika tanpa suara). */
+  async function opsiSuara() {
+    if (!aktifSuara) return null;
+    const ctx = audio();
+    await ctx.resume();
+    return { ctx, klip: aktifSuara.klip };
+  }
+
   async function aset(): Promise<AsetVideo> {
     const v = video!;
-    const fotoProduk = await siapkanAset(v.adegan, produkMap);
+    const fotoProduk = await siapkanAset(adeganPakai, produkMap);
     const slide: HTMLCanvasElement[] = [];
-    if (v.adegan.some((a) => a.jenis === 'slide')) {
+    if (adeganPakai.some((a) => a.jenis === 'slide')) {
       const { toCanvas } = await import('html-to-image');
       for (const el of slideEl()) {
         if (el) slide.push(await toCanvas(el, { width: LEBAR_STORY, height: TINGGI_STORY, pixelRatio: 1, cacheBust: true }));
@@ -149,8 +193,12 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     }
     try {
       const a = await aset();
+      const s = await opsiSuara();
       setMemutar(true);
-      kendali.current = putar(canvasRef.current!, video!.adegan, a, { ulang: true });
+      // Dengan suara: diputar sekali (suara tidak diulang), lalu berhenti sendiri.
+      const k = putar(canvasRef.current!, adeganPakai, a, { ulang: !s, suara: s });
+      kendali.current = k;
+      if (s) void k.hasil.then(() => setMemutar(false));
     } catch {
       toast('Gagal memutar pratinjau', 'error');
     }
@@ -163,7 +211,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     setProgres(0);
     try {
       const a = await aset();
-      const k = putar(canvasRef.current!, video!.adegan, a, { rekam: true, onProgres: setProgres });
+      const k = putar(canvasRef.current!, adeganPakai, a, { rekam: true, onProgres: setProgres, suara: await opsiSuara() });
       kendali.current = k;
       const blob = await k.hasil;
       if (blob) {
@@ -216,7 +264,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
             <>
               <p className="text-gray-600">{video.konsep}</p>
               <ol className="space-y-1">
-                {video.adegan.map((a, i) => (
+                {adeganPakai.map((a, i) => (
                   <li key={i} className="flex gap-2">
                     <span className="w-32 shrink-0 text-xs font-semibold text-gray-500">
                       {NAMA_ADEGAN[a.jenis] ?? a.jenis} · {a.durasi}s
@@ -236,6 +284,9 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                         </span>
                       ) : (
                         a.teks
+                      )}
+                      {a.jenis !== 'drama' && narasiAdegan(a, produkMap) && (
+                        <span className="block text-xs italic text-gray-500">🔊 “{narasiAdegan(a, produkMap)}”</span>
                       )}
                     </span>
                   </li>
@@ -282,17 +333,39 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                 />
                 🎥 <b>Mode 3D</b> — panggung, tokoh & produk 3D dengan kamera bergerak (rekam di laptop agar lancar)
               </label>
+              <div className="rounded-xl bg-white/70 p-3 ring-1 ring-rose-100">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button className="btn-garis" onClick={buatSuara} disabled={!!membuatSuara || merekam}>
+                    {membuatSuara ?? (suara ? '🔄 Buat ulang suara narasi' : '🔊 Buat suara narasi (AI)')}
+                  </button>
+                  {suara && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={pakaiSuara}
+                        onChange={(e) => gantiTampilan(() => setPakaiSuara(e.target.checked))}
+                        disabled={merekam}
+                      />
+                      Pakai suara di video
+                    </label>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  Kak Star membacakan narasi tiap adegan; drama dibacakan 2 suara (Kak Star & Teman). Suara dibuat Gemini TTS, durasi adegan
+                  otomatis menyesuaikan panjang suara.
+                </p>
+              </div>
               <div className="flex flex-wrap gap-2">
-                <button className="btn-garis" onClick={pratinjau} disabled={merekam}>
+                <button className="btn-garis" onClick={pratinjau} disabled={merekam || !!membuatSuara}>
                   {memutar ? '⏸ Hentikan' : '▶ Putar pratinjau'}
                 </button>
-                <button className="btn-emas" onClick={rekam} disabled={merekam}>
+                <button className="btn-emas" onClick={rekam} disabled={merekam || !!membuatSuara}>
                   {merekam ? `Merekam... ${Math.round(progres * 100)}%` : `⬇️ Rekam & unduh ${mp4 ? 'MP4' : 'video'}`}
                 </button>
               </div>
               <p className="text-xs text-gray-500">
-                Perekaman berjalan real-time (±{Math.round(total)} detik) — jangan pindah tab selama merekam. Video tanpa suara; tambahkan
-                musik dari Instagram saat mengunggah.
+                Perekaman berjalan real-time (±{Math.round(total)} detik) — jangan pindah tab selama merekam.
+                {aktifSuara ? ' Video berisi suara narasi; musik latar bisa ditambahkan dari Instagram.' : ' Video tanpa suara; buat suara narasi di atas atau tambahkan musik dari Instagram.'}
                 {!mp4 && ' Browser ini menyimpan dalam format WebM; untuk MP4 pakai Chrome/Edge versi terbaru atau Safari.'}
               </p>
             </>

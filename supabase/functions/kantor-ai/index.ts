@@ -2133,6 +2133,7 @@ async function buatVideo(db: Db, id: string, arahan: string) {
         animasi: { type: 'string', enum: ANIMASI },
         ucapan: str('Hanya untuk adegan pembuka: sapaan maskot Kak Star di balon kata, maks 50 karakter; selain itu kosong'),
         tata_letak: { type: 'string', enum: TATA_LETAK_VIDEO, description: 'Untuk jenis "produk": tata letak adegan; selain itu kosong' },
+        narasi: str('Kalimat yang DIUCAPKAN pengisi suara (Kak Star) selama adegan ini: bahasa lisan santai & ceria, kira-kira 2,5 kata per detik durasi, maks 120 karakter. Untuk jenis "drama" kosongkan (dialog yang diucapkan).'),
         dialog: arr(
           obj({ siapa: { type: 'string', enum: ['star', 'teman'] }, teks: str('Maks 60 karakter') }),
           'Hanya untuk jenis "drama": 3-5 baris percakapan; selain itu []',
@@ -2141,7 +2142,7 @@ async function buatVideo(db: Db, id: string, arahan: string) {
       '4-8 adegan, total 12-25 detik',
     ),
   });
-  const isi = `Buat skenario VIDEO promosi IG Story/Reels 9:16 (12-20 detik, tanpa suara — musik ditambahkan pemilik di Instagram) dari konten "${t.tema}".
+  const isi = `Buat skenario VIDEO promosi IG Story/Reels 9:16 (12-20 detik, DENGAN SUARA NARASI: tiap adegan punya kalimat narasi yang dibacakan suara AI Kak Star; dialog drama dibacakan 2 suara) dari konten "${t.tema}".
 
 Jenis adegan yang bisa dianimasikan website:
 - pembuka: hook besar yang bikin berhenti scroll (adegan PERTAMA, 2-3 detik)
@@ -2157,7 +2158,7 @@ Animasi teks: zoom (pelan membesar), geser (masuk dari samping), pop (memantul),
 Tata letak adegan produk (isi tata_letak, VARIASIKAN — jangan pakai yang sama berturut-turut): kartu (foto persegi di tengah), penuh (foto besar memenuhi layar), polaroid (foto berbingkai miring), putar3d (kartu foto berputar 3D lalu berkilau — paling mencolok), split (foto di atas, panel harga besar di bawah).
 Variasikan struktur video, jangan selalu sama: kadang dibuka dengan drama, kadang produk dulu; poster/slide tidak harus ada.
 Buat video ini terasa BEDA dari video promosi biasa: pilih kombinasi gaya, animasi, dan tata letak yang paling cocok dengan cerita kontennya.
-Jangan menulis harga di teks (harga tampil otomatis). Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
+Jangan menulis atau MENGUCAPKAN angka harga di teks maupun narasi (harga tampil otomatis dari data). Narasi harus nyambung dari adegan ke adegan seperti satu iklan utuh, ditutup ajakan pesan di STARJASTIP. Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
 
 Naskah Sekar: ${JSON.stringify(t.naskah)}
 Desain Arka: ${JSON.stringify(slides.map((s, i) => ({ ke: i + 1, tata_letak: s.tata_letak, judul: s.judul })))}
@@ -2185,6 +2186,7 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
         durasi: jenis === 'drama' ? 0 : Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
         animasi: ANIMASI.includes(String(a.animasi)) ? String(a.animasi) : 'zoom',
         ucapan: jenis === 'pembuka' ? potong(a.ucapan, 70) : '',
+        narasi: jenis === 'drama' ? '' : potong(a.narasi, 160),
         tata_letak: jenis === 'produk' && TATA_LETAK_VIDEO.includes(String(a.tata_letak)) ? String(a.tata_letak) : '',
         dialog: jenis === 'drama' ? (dramaValid(a.dialog).length >= 2 ? dramaValid(a.dialog) : dramaSekar) : [],
       };
@@ -2194,20 +2196,20 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
 
   // Pastikan struktur video selalu lengkap: pembuka → ... → (kupon) → penutup.
   if (adegan[0]?.jenis !== 'pembuka')
-    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '', tata_letak: '', dialog: [] });
+    adegan.unshift({ jenis: 'pembuka', teks: potong(t.tema, 40), subteks: '', produk_id: 0, slide_ke: 0, durasi: 2.5, animasi: 'ketik', ucapan: '', narasi: '', tata_letak: '', dialog: [] });
   // Naskah drama Sekar selalu dipakai jika Raka lupa memasukkannya (setelah pembuka).
   if (dramaSekar.length >= 2 && !adegan.some((a) => a.jenis === 'drama') && terpilih[0])
     adegan.splice(1, 0, {
       jenis: 'drama', teks: '', subteks: '', produk_id: terpilih[0].id, slide_ke: 0,
-      durasi: Math.min(12, dramaSekar.length * 2.1 + 0.4), animasi: 'zoom', ucapan: '', tata_letak: '', dialog: dramaSekar,
+      durasi: Math.min(12, dramaSekar.length * 2.1 + 0.4), animasi: 'zoom', ucapan: '', narasi: '', tata_letak: '', dialog: dramaSekar,
     });
   if (!adegan.some((a) => a.jenis === 'produk' || a.jenis === 'slide' || a.jenis === 'drama'))
-    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '', tata_letak: '', dialog: [] });
+    for (const p of terpilih.slice(0, 3)) adegan.push({ jenis: 'produk', teks: p.nama.slice(0, 40), subteks: '', produk_id: p.id, slide_ke: 0, durasi: 2.2, animasi: 'zoom', ucapan: '', narasi: '', tata_letak: '', dialog: [] });
   const tanpaPenutup = adegan.filter((a) => a.jenis !== 'penutup');
   if (kupon && !tanpaPenutup.some((a) => a.jenis === 'kupon'))
-    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '', dialog: [] });
+    tanpaPenutup.push({ jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, subteks: '', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', narasi: '', tata_letak: '', dialog: [] });
   const penutup = adegan.find((a) => a.jenis === 'penutup') ?? {
-    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', tata_letak: '', dialog: [],
+    jenis: 'penutup', teks: 'Pesan sekarang!', subteks: 'Klik link di story', produk_id: 0, slide_ke: 0, durasi: 3, animasi: 'pop', ucapan: '', narasi: '', tata_letak: '', dialog: [],
   };
   const dibuat = new Date().toISOString();
   const gaya = GAYA_VIDEO.includes(String(hasil.gaya)) ? String(hasil.gaya) : GAYA_VIDEO[acakDari(dibuat) % GAYA_VIDEO.length];
@@ -2286,6 +2288,92 @@ async function kerjakan(db: Db, id: string) {
 }
 
 // ---------------------------------------------------------
+// SUARA NARASI VIDEO (Gemini TTS)
+// FreeModel tidak punya text-to-speech, jadi suara dibuat Gemini.
+// Secret: GEMINI_API_KEY (wajib), GEMINI_TTS_MODEL (opsional).
+// ---------------------------------------------------------
+const SUARA_TTS: Record<string, { voice: string; gaya: string }> = {
+  // Kak Star & narator: suara perempuan muda yang ceria.
+  star: { voice: 'Leda', gaya: 'cheerful, warm and energetic young Indonesian woman, casual and friendly' },
+  narator: { voice: 'Leda', gaya: 'enthusiastic, warm and persuasive, like a short upbeat promo ad, casual Indonesian' },
+  // Teman: suara laki-laki santai yang penasaran.
+  teman: { voice: 'Puck', gaya: 'casual young Indonesian man, curious and a little confused' },
+};
+
+/** Pastikan audio berbentuk WAV (Gemini bisa mengirim WAV utuh atau PCM 16-bit 24 kHz mono mentah). */
+function pastikanWav(b64: string) {
+  const pcm = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  if (pcm.length > 12 && String.fromCharCode(...pcm.subarray(0, 4)) === 'RIFF') return b64;
+  const rate = 24000;
+  const head = new DataView(new ArrayBuffer(44));
+  const tulis = (o: number, s: string) => [...s].forEach((ch, i) => head.setUint8(o + i, ch.charCodeAt(0)));
+  tulis(0, 'RIFF');
+  head.setUint32(4, 36 + pcm.length, true);
+  tulis(8, 'WAVE');
+  tulis(12, 'fmt ');
+  head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true);
+  head.setUint16(22, 1, true);
+  head.setUint32(24, rate, true);
+  head.setUint32(28, rate * 2, true);
+  head.setUint16(32, 2, true);
+  head.setUint16(34, 16, true);
+  tulis(36, 'data');
+  head.setUint32(40, pcm.length, true);
+  const wav = new Uint8Array(44 + pcm.length);
+  wav.set(new Uint8Array(head.buffer), 0);
+  wav.set(pcm, 44);
+  return keBase64(wav.buffer);
+}
+
+/** Cari data audio base64 di jawaban Gemini (format Interactions, cadangan format generateContent). */
+function cariAudio(j: Record<string, unknown> | null): string | null {
+  if (!j) return null;
+  for (const step of daftar<Record<string, unknown>>(j.steps)) {
+    for (const c of daftar<Record<string, unknown>>(step.content)) {
+      if (c.type === 'audio' && typeof c.data === 'string') return c.data;
+    }
+  }
+  const oa = j.output_audio as Record<string, unknown> | undefined;
+  if (typeof oa?.data === 'string') return oa.data;
+  for (const cand of daftar<Record<string, unknown>>(j.candidates)) {
+    for (const p of daftar<Record<string, unknown>>((cand.content as Record<string, unknown> | undefined)?.parts)) {
+      const d = (p.inlineData ?? p.inline_data) as Record<string, unknown> | undefined;
+      if (typeof d?.data === 'string') return d.data;
+    }
+  }
+  return null;
+}
+
+async function buatSuara(teks: string, peran: string): Promise<string> {
+  const kunci = Deno.env.get('GEMINI_API_KEY');
+  if (!kunci) throw new Error('Suara AI belum aktif: tambahkan secret GEMINI_API_KEY di Supabase (Edge Functions → Secrets), lalu deploy ulang kantor-ai.');
+  const model = Deno.env.get('GEMINI_TTS_MODEL')?.trim() || 'gemini-3.8-flash-tts';
+  const s = SUARA_TTS[peran] ?? SUARA_TTS.narator;
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST',
+    headers: { 'x-goog-api-key': kunci, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      input: [{ type: 'user_input', content: [{ type: 'text', text: teks, annotations: [{ type: 'speech_metadata', style: s.gaya }] }] }],
+      response_format: { type: 'audio' },
+      generation_config: { speech_config: [{ voice: s.voice }] },
+    }),
+  });
+  const j = (await r.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!r.ok) {
+    const pesan = String((j?.error as Record<string, unknown> | undefined)?.message ?? r.statusText).slice(0, 200);
+    if (r.status === 429) throw new Error(`Kuota suara Gemini sedang habis/terlalu cepat — coba lagi beberapa menit lagi. (${pesan})`);
+    if (r.status === 401 || r.status === 403 || /api key/i.test(pesan)) throw new Error(`GEMINI_API_KEY ditolak Google — cek kembali kuncinya. (${pesan})`);
+    if (r.status === 404) throw new Error(`Model suara "${model}" tidak ditemukan — ubah secret GEMINI_TTS_MODEL. (${pesan})`);
+    throw new Error(`Gemini TTS gagal (${r.status}): ${pesan}`);
+  }
+  const data = cariAudio(j);
+  if (!data) throw new Error('Gemini tidak mengembalikan audio');
+  return pastikanWav(data);
+}
+
+// ---------------------------------------------------------
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json(405, { error: 'Metode tidak didukung' });
@@ -2360,6 +2448,12 @@ Deno.serve(async (req) => {
     if (body.aksi === 'video') {
       if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });
       return json(200, { ok: true, tugas: await buatVideo(db, body.tugas_id, potong(body.arahan, 500)) });
+    }
+    if (body.aksi === 'suara') {
+      const teks = potong(body.teks, 400);
+      if (teks.length < 2) return json(400, { error: 'Teks narasi kosong' });
+      const peran = ['star', 'teman', 'narator'].includes(String(body.peran)) ? String(body.peran) : 'narator';
+      return json(200, { ok: true, audio: await buatSuara(teks, peran) });
     }
     if (body.aksi === 'cek_bukti') {
       // Staf meminta Rani mengecek (ulang) satu gambar di Kotak Masuk. Balasan dijadikan DRAF, tidak langsung dikirim.

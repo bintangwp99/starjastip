@@ -182,6 +182,10 @@ export interface AdeganVideo {
   tata_letak?: TataLetakVideo;
   /** Adegan drama: percakapan Kak Star (makan cokelat) & Teman (bingung). */
   dialog?: BarisDrama[];
+  /** Kalimat yang dibacakan suara AI selama adegan ini (tulisan Raka). */
+  narasi?: string;
+  /** Waktu mulai tiap baris dialog (detik), diisi otomatis saat suara dibuat agar balon kata pas dengan suara. */
+  waktu_baris?: number[];
 }
 
 export interface BarisDrama {

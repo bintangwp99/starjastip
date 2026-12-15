@@ -916,10 +916,16 @@ function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, ase
   const dialog = (a.dialog ?? []).filter((d) => d.teks);
   const n = Math.max(1, dialog.length);
   const per = Math.max(0.8, (a.durasi - 0.3) / n);
-  const ke = Math.min(n - 1, Math.floor(t / per));
-  const tBaris = t - ke * per;
+  // Jika ada suara, balon kata mengikuti waktu tiap baris suara.
+  const wb = a.waktu_baris && a.waktu_baris.length === n ? a.waktu_baris : null;
+  let ke = Math.min(n - 1, Math.floor(t / per));
+  if (wb) {
+    ke = 0;
+    while (ke < n - 1 && t >= wb[ke + 1]) ke++;
+  }
+  const tBaris = wb ? t - wb[ke] : t - ke * per;
   const baris = dialog[ke];
-  const sebut = dialog.findIndex((d) => /stars*jastip/i.test(d.teks));
+  const sebut = dialog.findIndex((d) => /star\s*jastip/i.test(d.teks));
   const titikJawab = sebut >= 0 ? sebut : n - 1;
   const sudahJawab = ke >= titikJawab;
 
@@ -1164,8 +1170,18 @@ export function gambarFrame(c: CanvasRenderingContext2D, adegan: AdeganVideo[], 
 }
 
 /** Format rekaman terbaik yang didukung browser ini (utamakan MP4 agar langsung bisa diunggah ke IG). */
-export function formatRekaman() {
-  const calon = ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+export function formatRekaman(denganSuara = false) {
+  const calon = denganSuara
+    ? [
+        'video/mp4;codecs=avc1.42E01F,mp4a.40.2',
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4;codecs=avc1,opus',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+      ]
+    : ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   return calon.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) ?? null;
 }
 
@@ -1177,27 +1193,60 @@ export function putar(
   canvas: HTMLCanvasElement,
   adegan: AdeganVideo[],
   aset: AsetVideo,
-  o: { rekam?: boolean; ulang?: boolean; onProgres?: (p: number) => void } = {},
+  o: {
+    rekam?: boolean;
+    ulang?: boolean;
+    onProgres?: (p: number) => void;
+    /** Suara narasi: klip audio yang diputar pada detik tertentu (ikut terekam). */
+    suara?: { ctx: AudioContext; klip: { mulai: number; buffer: AudioBuffer }[] } | null;
+  } = {},
 ): { berhenti: () => void; hasil: Promise<Blob | null> } {
   const c = canvas.getContext('2d')!;
   const total = durasiTotal(adegan) + 0.4; // jeda kecil di akhir
   let rekaman: MediaRecorder | null = null;
   const potongan: Blob[] = [];
-  const mime = formatRekaman();
+  const adaSuara = !!o.suara?.klip.length;
+  const mime = formatRekaman(adaSuara);
+  // Jadwalkan klip suara; dikirim ke speaker (agar terdengar) dan ke perekam.
+  let hentikanSuara = () => undefined as void;
+  let trekSuara: MediaStreamTrack[] = [];
+  if (adaSuara) {
+    const { ctx, klip } = o.suara!;
+    const tujuan = ctx.createMediaStreamDestination();
+    const t0 = ctx.currentTime + 0.05;
+    const sumber = klip.map((k) => {
+      const s = ctx.createBufferSource();
+      s.buffer = k.buffer;
+      s.connect(tujuan);
+      s.connect(ctx.destination);
+      s.start(t0 + k.mulai);
+      return s;
+    });
+    hentikanSuara = () =>
+      sumber.forEach((s) => {
+        try {
+          s.stop();
+        } catch {
+          /* sudah berhenti */
+        }
+      });
+    trekSuara = tujuan.stream.getAudioTracks();
+  }
   if (o.rekam) {
     if (!mime) throw new Error('Browser ini belum bisa merekam video. Pakai Chrome terbaru di laptop/HP.');
-    const aliran = canvas.captureStream(FPS);
-    rekaman = new MediaRecorder(aliran, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+    const aliran = new MediaStream([...canvas.captureStream(FPS).getVideoTracks(), ...trekSuara]);
+    rekaman = new MediaRecorder(aliran, { mimeType: mime, videoBitsPerSecond: 8_000_000, ...(adaSuara ? { audioBitsPerSecond: 128_000 } : {}) });
     rekaman.ondataavailable = (e) => e.data.size && potongan.push(e.data);
   }
   let stop = false;
   let id = 0;
   let selesaiOk: (b: Blob | null) => void = () => undefined;
   const hasil = new Promise<Blob | null>((ok) => (selesaiOk = ok));
-  const awal = performance.now();
+  const awal = performance.now() + (adaSuara ? 50 : 0);
 
   const akhiri = () => {
     cancelAnimationFrame(id);
+    hentikanSuara();
     if (rekaman && rekaman.state !== 'inactive') {
       rekaman.onstop = () => selesaiOk(stop ? null : new Blob(potongan, { type: mime!.split(';')[0] }));
       rekaman.stop();
@@ -1206,7 +1255,7 @@ export function putar(
 
   const langkah = (kini: number) => {
     if (stop) return akhiri();
-    let waktu = (kini - awal) / 1000;
+    let waktu = Math.max(0, (kini - awal) / 1000);
     if (waktu >= total) {
       if (o.ulang && !o.rekam) waktu %= total;
       else {
