@@ -898,7 +898,8 @@ Ketentuan: ${
       : `${jumlahSlide(t)} slide (boleh 3-5). Slide terakhir berisi ajakan memesan lewat link di story${kupon ? ` dan menyebut kode ${kupon.kode}` : ''}.`
   } Tulis harga dengan format "Rp" seperti di daftar.
 
-Tulis juga NASKAH DRAMA singkat (kolom drama, 3-5 baris) untuk video kartun Raka. Tokohnya: "star" = Kak Star (perempuan berhijab emas) yang sedang asyik makan/menikmati produk, dan "teman" = temannya (laki-laki) yang penasaran & bingung belinya di mana. Alurnya: teman heran/ngiler dan bertanya → Kak Star menjawab beli di STARJASTIP (tulis kata STARJASTIP persis) → teman senang mau ikut pesan. Lucu, natural, bahasa gaul sopan, tiap baris maks 60 karakter. Jangan menulis harga, jangan klaim berlebihan.${revisi}`;
+Tulis juga NASKAH DRAMA singkat (kolom drama) untuk video kartun Raka.
+${arahanDrama(kupon?.kode)}${revisi}`;
   const n = await tanyaAi<Record<string, unknown>>(
     `${konteksToko(tutup)}\n\nPeranmu: SEKAR, Penulis Naskah. Kamu menulis naskah IG Story yang singkat, jelas dan menjual tanpa berlebihan.`,
     isi,
@@ -919,6 +920,40 @@ Tulis juga NASKAH DRAMA singkat (kolom drama, 3-5 baris) untuk video kartun Raka
       .slice(0, 10),
     drama: dramaValid(n.drama),
   };
+}
+
+/** Premis drama acak supaya naskah tiap video beda-beda (tim diminta "berpikir liar"). */
+const PREMIS_DRAMA = [
+  'parodi sinetron lebay: teman syok dramatis sampai "zoom in" ke muka, ada plot twist kecil',
+  'gaya berita BREAKING NEWS: teman jadi reporter yang melaporkan Kak Star sedang menikmati produk',
+  'kuis/game show: teman jadi pembawa acara, Kak Star kontestan yang menjawab "STARJASTIP"',
+  'detektif: teman menginterogasi Kak Star soal asal produk seperti kasus misteri',
+  'teman sok tahu mengira produknya beli di pasar dekat rumah, lalu dikoreksi Kak Star',
+  'teman lagi diet ketat tapi imannya runtuh melihat Kak Star menikmati produk',
+  'teman pura-pura baru pulang dari Dubai padahal belum pernah ke sana, ketahuan Kak Star',
+  'rebutan potongan/porsi terakhir, berakhir damai karena bisa pesan sendiri',
+  'gaya iklan TV jadul tahun 90-an yang berlebihan dan heboh',
+  'teman bicara pakai pantun, Kak Star membalas pantun juga',
+  'teman ngira Kak Star habis liburan mahal ke UAE, padahal titip jastip',
+  'gaya ASMR/bisik-bisik rahasia: Kak Star membocorkan "rahasia" belanja oleh-oleh UAE',
+  'teman kirim chat salah sambung lalu jadi ikut pesan',
+  'debat seru dua kubu (mis. kurma vs cokelat / parfum vs kurma), dua-duanya menang karena ada di STARJASTIP',
+  'teman jadi kritikus kuliner/parfum super serius yang menilai dengan bahasa lebay',
+  'teman panik cari oleh-oleh buat mertua/gebetan, Kak Star jadi penyelamat',
+  'gaya film action/slow motion: misi mendapatkan oleh-oleh sebelum PO tutup',
+  'teman ngaku-ngaku produk itu punyanya, Kak Star membuktikan sebaliknya dengan lucu',
+  'gaya motivator/seminar: teman ceramah soal "hidup hemat", luluh karena tanpa ongkir',
+  'gaya horor kocak: suara misterius ternyata Kak Star sedang ngemil produk',
+];
+
+function arahanDrama(kodeKupon?: string | null) {
+  const acak = [...PREMIS_DRAMA].sort(() => Math.random() - 0.5);
+  return `Tokoh: "star" = Kak Star (perempuan berhijab emas) yang sedang memegang/menikmati produk, dan "teman" = temannya (laki-laki).
+PREMIS WAJIB untuk naskah ini (pilih SATU, kembangkan dengan liar & kreatif): ${acak[0]} — ATAU — ${acak[1]}.
+Aturan: 3-5 baris, tiap baris maks 60 karakter, bahasa gaul sopan, lucu & tidak bisa ditebak. Kata STARJASTIP muncul tepat sekali (tulis persis).${
+    kodeKupon ? ` Boleh sebut kode ${kodeKupon} satu kali.` : ' Jangan menyebut kode referal/diskon apa pun.'
+  }
+DILARANG memakai pola basi: "enak banget", "beli di mana sih", "serius?", "mau ikut pesan juga", "langsung checkout", atau alur tanya-jawab polos yang sama terus. Jangan menulis harga, jangan klaim berlebihan.`;
 }
 
 /** Rapikan naskah drama: maks 6 baris, tokoh hanya star/teman. */
@@ -2130,7 +2165,10 @@ async function buatVideo(db: Db, id: string, arahan: string) {
 
   const [{ produk, tutup }, kupon] = await Promise.all([muatToko(db), kuponTugas(db, t)]);
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
-  const dramaSekar = dramaValid((t.naskah as Record<string, unknown> | null)?.drama);
+  // Naskah drama lama yang masih pola basi ("beli di mana", dst.) tidak dipakai → Raka menulis yang baru.
+  const dramaLama = dramaValid((t.naskah as Record<string, unknown> | null)?.drama);
+  const basi = /beli di ?mana|enak banget|ikut pesan|langsung checkout/i.test(dramaLama.map((d) => d.teks).join(' '));
+  const dramaSekar = basi ? [] : dramaLama;
   const schema = obj({
     konsep: str('Konsep video 1 kalimat'),
     gaya: { type: 'string', enum: GAYA_VIDEO, description: 'Gaya warna video' },
@@ -2159,7 +2197,7 @@ async function buatVideo(db: Db, id: string, arahan: string) {
 Jenis adegan yang bisa dianimasikan website:
 - pembuka: hook besar yang bikin berhenti scroll (adegan PERTAMA, 2-3 detik)
 - produk: 1 produk (foto, nama & harga otomatis dari data). Isi produk_id.
-- drama: adegan kartun 2 tokoh — Kak Star asyik makan produk, temannya bingung beli di mana, lalu Kak Star jawab "beli di STARJASTIP" dan kartu produk + harga muncul otomatis. Isi produk_id & dialog. ${dramaSekar.length ? `PAKAI naskah drama dari Sekar ini (boleh dirapikan sedikit): ${JSON.stringify(dramaSekar)}` : 'Tulis dialog 3-5 baris (siapa: star/teman).'}
+- drama: adegan kartun 2 tokoh (Kak Star memegang produk + temannya), kartu produk + harga muncul otomatis. Isi produk_id & dialog. ${dramaSekar.length ? `PAKAI naskah drama dari Sekar ini (boleh dirapikan sedikit): ${JSON.stringify(dramaSekar)}` : `Tulis dialog baru (siapa: star/teman). ${arahanDrama(kupon?.kode).replace(/\n/g, ' ')}`}
 ${slides.length ? `- slide: menampilkan poster/slide desain Arka nomor slide_ke (ada ${slides.length} slide). TIDAK WAJIB — pakai maksimal 1 slide, atau tidak sama sekali jika video sudah kuat tanpa poster.` : '- slide: JANGAN dipakai (belum ada desain).'}
 - kupon: kotak kupon kode referal berkedip${kupon ? '' : ' (JANGAN dipakai: konten ini tidak punya kode referal)'}
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
