@@ -983,10 +983,55 @@ async function tampilanTerpakai(t: Tugas) {
   return pakai;
 }
 
+/** Ambil n item acak dari daftar (tanpa mengulang). */
+const ambilAcak = <T,>(xs: T[], n: number) => [...xs].sort(() => Math.random() - 0.5).slice(0, n);
+
+/** Konsep visual liar untuk Arka — diacak tiap desain supaya poster tidak template. */
+const KONSEP_POSTER = [
+  'poster film bioskop: judul dramatis seperti judul film, badge "SEGERA TAYANG" / "NOW SHOWING"',
+  'sampul majalah gosip: headline heboh ala tabloid, badge "EKSKLUSIF"',
+  'struk belanja / nota kasir Dubai: judul seperti daftar belanja, nada santai',
+  'boarding pass / tiket pesawat Dubai → rumahmu: judul ala info penerbangan',
+  'poster "WANTED / DICARI": produk jadi buronan paling dicari, badge "PALING DICARI"',
+  'menu restoran mewah: judul seperti nama hidangan chef, bahasa elegan',
+  'kartu undangan pernikahan/pesta: "Anda diundang mencicipi…"',
+  'berita koran pagi: headline BERITA UTAMA dengan gaya jurnalis',
+  'resep rahasia keluarga: judul seperti catatan resep nenek',
+  'paspor / stempel imigrasi: produk "lolos bagasi" dari UAE',
+  'papan skor / pertandingan: produk vs produk, siapa juara',
+  'kartu ucapan / surat cinta untuk pecinta coklat/kurma/parfum',
+  'iklan jadul 90-an: kalimat super lebay dan bangga',
+  'peta harta karun: "harta karun dari gurun" yang akhirnya ditemukan',
+  'kartu koleksi langka (trading card): produk punya "kekuatan" & tingkat kelangkaan',
+  'konser/festival: line-up produk seperti daftar bintang tamu',
+];
+
+/** Arahan kreatif Arka: 2 konsep acak + saran warna/gaya acak + larangan judul basi. */
+function arahanPoster() {
+  const [k1, k2] = ambilAcak(KONSEP_POSTER, 2);
+  const [tw1, tw2] = ambilAcak(TEMA_WARNA, 2);
+  const [g1, g2] = ambilAcak(GAYA_POSTER.filter((g) => g !== 'klasik'), 2);
+  return `ARAH KREATIF WAJIB (pilih SATU, wujudkan lewat judul, badge, isi & emoji — berpikir liar, jangan seperti iklan biasa): ${k1} — ATAU — ${k2}.
+Saran tampilan segar kali ini: tema_warna ${tw1} atau ${tw2}, gaya ${g1} atau ${g2} (boleh lain jika jelas lebih cocok, tapi JANGAN selalu navy/hero).
+DILARANG judul/teks basi: "Oleh-Oleh Asli dari UAE", "PO Sekarang", "Jangan Sampai Kehabisan", "Promo Spesial", "Order Sekarang", "Langsung dari Dubai" — buat yang tidak bisa ditebak.`;
+}
+
+/** Tema+gaya poster dari 8 konten terakhir (lintas tanggal) agar tidak berulang. */
+async function tampilanTerbaru(t: Tugas) {
+  const { data } = await dbAi.from('tugas_konten').select('id,desain,video').neq('id', t.id).order('dibuat_pada', { ascending: false }).limit(8);
+  const poster = new Set<string>();
+  const video = new Set<string>();
+  for (const r of daftar<Record<string, any>>(data)) {
+    for (const s of daftar<Record<string, any>>(r.desain?.slides)) poster.add(`${s.tema_warna}|${s.gaya ?? ''}`);
+    if (r.video?.gaya) video.add(String(r.video.gaya));
+  }
+  return { poster, video };
+}
+
 async function buatDesain(t: Tugas, produk: FaktaProduk[], tutup: Date | null, kupon: KodeAktif | null) {
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
   const n1 = jumlahSlide(t) === 1 || daftar(t.naskah?.slides).length === 1;
-  const terpakai = await tampilanTerpakai(t);
+  const [terpakai, terbaru] = await Promise.all([tampilanTerpakai(t), tampilanTerbaru(t)]);
   const schema = obj({
     konsep: str('Penjelasan singkat konsep visual, 1-2 kalimat'),
     slides: arr(
@@ -1022,8 +1067,10 @@ Tema warna (pilih sesuai suasana produk/momen):
 - cokelat: cokelat pekat + lelehan cokelat & emas (cocok coklat/kurma, kesan premium)
 - ungu: ungu mewah + cahaya bokeh (cocok parfum, oud, bakhoor)
 - merah: merah meriah + konfeti (cocok promo, diskon, urgensi PO hampir tutup)
-Gaya poster (UTAMAKAN hero/promo/kolase yang lebih mencolok; klasik hanya jika produknya banyak): hero (1 produk jagoan foto raksasa + lencana harga berbentuk bintang, judul di kartu kaca), promo (gaya flyer diskon: pita miring, judul KAPITAL tebal, foto produk dikipas, "mulai dari Rp"), kolase (foto-foto polaroid berselotip ditempel acak seperti scrapbook), sorotan (1 produk foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu), klasik (grid 4 produk).
-${terpakai.size ? `Tampilan yang SUDAH dipakai konten lain di hari yang sama (JANGAN diulang): ${[...terpakai].join(', ')}.\n` : ''}${teksKupon(kupon)}
+Gaya poster (VARIASIKAN — jangan selalu hero; klasik hanya jika produknya banyak): hero (1 produk jagoan foto raksasa + lencana harga berbentuk bintang, judul di kartu kaca), promo (gaya flyer diskon: pita miring, judul KAPITAL tebal, foto produk dikipas, "mulai dari Rp"), kolase (foto-foto polaroid berselotip ditempel acak seperti scrapbook), sorotan (1 produk foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu), klasik (grid 4 produk).
+${terpakai.size ? `Tampilan yang SUDAH dipakai konten lain di hari yang sama (JANGAN diulang): ${[...terpakai].join(', ')}.\n` : ''}${terbaru.poster.size ? `Tampilan (tema|gaya) konten-konten terakhir — hindari agar feed tidak monoton: ${[...terbaru.poster].join(', ')}.\n` : ''}
+${arahanPoster()}
+${teksKupon(kupon)}
 ${n1 ? 'Konten ini 1 POSTER: buat TEPAT 1 slide dengan tata_letak "poster".\n' : ''}
 Aturan: jumlah slide sama dengan naskah. Variasikan tema_warna antar slide agar tidak monoton. Ringkas teks naskah agar muat (judul maks 40, isi maks 120 karakter) tanpa mengubah fakta. Jangan menulis harga di teks karena harga sudah ditampilkan otomatis.
 
@@ -1033,7 +1080,7 @@ ${JSON.stringify(t.naskah)}
 Produk:
 ${teksProduk(terpilih)}${t.status === 'revisi' || t.catatan_revisi ? `\n\nCatatan revisi dari pemilik: ${t.catatan_revisi ?? '-'}` : ''}`;
   const hasil = await tanyaAi<{ konsep: string; slides: Record<string, unknown>[] }>(
-    `${konteksToko(tutup)}\n\nPeranmu: ARKA, Desainer Grafis. Kamu menyusun visual story yang rapi, mudah dibaca dari HP, beragam, dan konsisten dengan brand.`,
+    `${konteksToko(tutup)}\n\nPeranmu: ARKA, Desainer Grafis yang nyeleneh & berani. Kamu benci desain template: tiap karya harus punya ide unik yang bikin orang berhenti scroll, tapi tetap mudah dibaca dari HP dan jujur sesuai data.`,
     isi,
     schema,
     'medium',
@@ -2156,6 +2203,35 @@ const ANIMASI = ['zoom', 'geser', 'pop', 'ketik', 'putar', 'jatuh'];
 const GAYA_VIDEO = ['navy', 'malam', 'gurun', 'emas', 'pistachio', 'ungu', 'merah'];
 const TATA_LETAK_VIDEO = ['', 'kartu', 'penuh', 'polaroid', 'putar3d', 'split'];
 
+/** Konsep/struktur video liar untuk Raka — diacak tiap pembuatan supaya video tidak template. */
+const KONSEP_VIDEO = [
+  'trailer film: pembuka seperti teaser misterius ("Di sebuah gurun…"), produk muncul satu per satu seperti pemeran',
+  'unboxing imajiner: Kak Star membuka "koper dari Dubai", tiap produk keluar dengan kejutan',
+  'hitung mundur TOP 3: dari juara 3 ke juara 1, produk jagoan paling akhir',
+  'kuis tebak-tebakan: "Tebak ini apa?" lalu produk terungkap',
+  'POV / sudut pandang pembeli: "POV: kamu baru buka paket oleh-oleh UAE"',
+  'liputan berita kilat: Kak Star jadi reporter lapangan melaporkan produk',
+  'sebelum-sesudah: hidup tanpa oleh-oleh UAE vs dengan oleh-oleh UAE',
+  'tutorial super cepat: "3 cara menikmati …" dengan produk sebagai bintangnya',
+  'drama dulu: buka langsung dengan adegan drama kocak, baru produk',
+  'ASMR / satisfying: narasi pelan berbisik, animasi zoom lambat yang memanjakan mata',
+  'mitos vs fakta: luruskan anggapan salah (mis. "jastip pasti mahal ongkir") — fakta: tanpa ongkir',
+  'perjalanan: rute Dubai → bagasi → rumahmu, tiap adegan satu "pemberhentian"',
+  'battle/duel: produk vs produk bertanding, penonton yang memilih',
+  'surat untuk diri sendiri: "Untuk kamu yang lagi bingung cari oleh-oleh…"',
+];
+
+/** Arahan kreatif Raka: 2 konsep acak + gaya warna/animasi acak + larangan hook basi. */
+function arahanVideo(gayaTerbaru: Set<string>) {
+  const [k1, k2] = ambilAcak(KONSEP_VIDEO, 2);
+  const segar = GAYA_VIDEO.filter((g) => !gayaTerbaru.has(g));
+  const [g1, g2] = ambilAcak(segar.length >= 2 ? segar : GAYA_VIDEO, 2);
+  const [a1, a2] = ambilAcak(ANIMASI.filter((a) => a !== 'zoom'), 2);
+  return `KONSEP WAJIB video ini (pilih SATU, kembangkan dengan liar — urutan adegan, teks layar, ucapan & narasi harus mengikuti konsep itu): ${k1} — ATAU — ${k2}.
+Saran tampilan segar: gaya ${g1} atau ${g2}${gayaTerbaru.size ? ` (video-video terakhir sudah memakai: ${[...gayaTerbaru].join(', ')} — hindari)` : ''}; tonjolkan animasi ${a1} & ${a2}, jangan semua adegan zoom.
+DILARANG hook/teks basi: "Halo Kak!", "Oleh-oleh asli dari UAE", "Jangan sampai kehabisan", "Yuk order sekarang", "PO dibuka", "Pesan sekarang!" — buat pembuka yang tidak bisa ditebak.`;
+}
+
 async function buatVideo(db: Db, id: string, arahan: string) {
   const { data, error } = await db.from('tugas_konten').select('*').eq('id', id).maybeSingle();
   if (error || !data) throw new Error('Tugas tidak ditemukan');
@@ -2163,7 +2239,8 @@ async function buatVideo(db: Db, id: string, arahan: string) {
   t.produk_ids = (t.produk_ids ?? []).map(Number);
   const slides = daftar<Record<string, unknown>>((t.desain as Record<string, unknown> | null)?.slides);
 
-  const [{ produk, tutup }, kupon] = await Promise.all([muatToko(db), kuponTugas(db, t)]);
+  const [{ produk, tutup }, kupon, terbaru] = await Promise.all([muatToko(db), kuponTugas(db, t), tampilanTerbaru(t)]);
+  if ((t.video as Record<string, unknown> | null)?.gaya) terbaru.video.add(String((t.video as Record<string, unknown>).gaya));
   const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
   // Naskah drama lama yang masih pola basi ("beli di mana", dst.) tidak dipakai → Raka menulis yang baru.
   const dramaLama = dramaValid((t.naskah as Record<string, unknown> | null)?.drama);
@@ -2202,12 +2279,12 @@ ${slides.length ? `- slide: menampilkan poster/slide desain Arka nomor slide_ke 
 - kupon: kotak kupon kode referal berkedip${kupon ? '' : ' (JANGAN dipakai: konten ini tidak punya kode referal)'}
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
 - penutup: ajakan pesan + link (adegan TERAKHIR)
-Video dibawakan maskot kartun "Kak Star" (perempuan berhijab emas): di adegan pembuka ia melambai dan berkata sesuatu lewat balon kata (isi kolom ucapan, ramah & singkat, mis. "Halo Kak! Coklat Dubai viral sudah bisa PO 🍫").
-Gaya warna video (pilih yang cocok dengan produk/momen${t.video && (t.video as Record<string, unknown>).gaya ? `, dan BERBEDA dari video sebelumnya yang bergaya ${(t.video as Record<string, unknown>).gaya}` : ''}): navy (navy + siluet kota Dubai), malam (langit malam berbintang, mewah), gurun (senja gurun oranye, hangat khas UAE), emas (latar emas glamor, promo besar), pistachio (hijau pistachio + lelehan cokelat, cocok untuk coklat kunafa/Dubai), ungu (ungu mewah + cahaya bokeh, cocok untuk parfum/oud), merah (merah + konfeti, cocok untuk promo/diskon/urgensi).
+Video dibawakan maskot kartun "Kak Star" (perempuan berhijab emas): di adegan pembuka ia melambai dan berkata sesuatu lewat balon kata (isi kolom ucapan, singkat & sesuai konsep — jangan sapaan standar).
+Gaya warna video (pilih yang cocok dengan produk/momen, ikuti saran tampilan segar di bawah): navy (navy + siluet kota Dubai), malam (langit malam berbintang, mewah), gurun (senja gurun oranye, hangat khas UAE), emas (latar emas glamor, promo besar), pistachio (hijau pistachio + lelehan cokelat, cocok untuk coklat kunafa/Dubai), ungu (ungu mewah + cahaya bokeh, cocok untuk parfum/oud), merah (merah + konfeti, cocok untuk promo/diskon/urgensi).
 Animasi teks: zoom (pelan membesar), geser (masuk dari samping), pop (memantul), ketik (huruf muncul satu-satu, cocok untuk pembuka), putar (berputar masuk seperti kartu 3D), jatuh (jatuh dari atas lalu memantul).
 Tata letak adegan produk (isi tata_letak, VARIASIKAN — jangan pakai yang sama berturut-turut): kartu (foto persegi di tengah), penuh (foto besar memenuhi layar), polaroid (foto berbingkai miring), putar3d (kartu foto berputar 3D lalu berkilau — paling mencolok), split (foto di atas, panel harga besar di bawah).
 Variasikan struktur video, jangan selalu sama: kadang dibuka dengan drama, kadang produk dulu; poster/slide tidak harus ada.
-Buat video ini terasa BEDA dari video promosi biasa: pilih kombinasi gaya, animasi, dan tata letak yang paling cocok dengan cerita kontennya.
+${arahanVideo(terbaru.video)}
 Jangan menulis atau MENGUCAPKAN angka harga di teks maupun narasi (harga tampil otomatis dari data). Narasi harus nyambung dari adegan ke adegan seperti satu iklan utuh, ditutup ajakan pesan di STARJASTIP. Teks pendek dan mudah dibaca dalam 2 detik.${teksKupon(kupon)}
 
 Naskah Sekar: ${JSON.stringify(t.naskah)}
@@ -2216,7 +2293,7 @@ Produk:
 ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
 
   const hasil = await tanyaAi<{ konsep: string; gaya: string; adegan: Record<string, unknown>[] }>(
-    `${konteksToko(tutup)}\n\nPeranmu: RAKA, Animator Video. Kamu membuat video promosi pendek yang dinamis, rapi, dan tetap jujur sesuai data.`,
+    `${konteksToko(tutup)}\n\nPeranmu: RAKA, Animator Video yang nyeleneh & penuh ide. Kamu benci video template: tiap video punya konsep unik yang bikin orang nonton sampai habis, tetapi tetap rapi dan jujur sesuai data.`,
     isi,
     schema,
     'medium',
