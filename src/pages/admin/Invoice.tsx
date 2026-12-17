@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Logo } from '../../components/Navbar';
 import { KotakError, Spinner } from '../../components/Umum';
-import { NAMA_TOKO, QRIS, WA_ADMIN_TAMPIL } from '../../config/toko';
+import { NAMA_TOKO, QRIS, WA_ADMIN_TAMPIL, SITUS } from '../../config/toko';
 import { useToast } from '../../context/ToastContext';
 import { formatRupiah } from '../../lib/harga';
 import { pesanError, supabase } from '../../lib/supabase';
@@ -45,7 +45,7 @@ function teksWa(p: Pesanan, sb: StatusBayar): string {
       ? 'Status: *LUNAS* ✅'
       : sb === 'batal'
         ? 'Status: *DIBATALKAN*'
-        : `Status: *BELUM LUNAS*\nSilakan bayar via QRIS: ${window.location.origin}/pesanan/${p.kode}`,
+        : `Status: *BELUM LUNAS*\nSilakan bayar via QRIS: ${SITUS}/pesanan/${p.kode}`,
     '',
     'Invoice PDF terlampir. Terima kasih sudah berbelanja 🙏',
   ].join('\n');

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PO_TUTUP, PO_TUTUP_TEKS } from '../../../config/toko';
+import { PO_TUTUP, PO_TUTUP_TEKS, SITUS } from '../../../config/toko';
 import { useToast } from '../../../context/ToastContext';
 import { formatRupiah } from '../../../lib/harga';
 import { susunTugasRani, type CatatanKirim, type PesananRani, type TugasRani } from '../../../lib/pengingat';
@@ -53,7 +53,7 @@ export default function PanelPesanan() {
   }, [muat]);
 
   const tugas = useMemo(
-    () => susunTugasRani(pesanan, catatan, new Date(), window.location.origin, PO_TUTUP, PO_TUTUP_TEKS, true),
+    () => susunTugasRani(pesanan, catatan, new Date(), SITUS, PO_TUTUP, PO_TUTUP_TEKS, true),
     [pesanan, catatan],
   );
   const kunci = (t: TugasRani) => `${t.pesanan.id}|${t.jenis}`;

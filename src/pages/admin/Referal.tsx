@@ -1,3 +1,4 @@
+import { SITUS } from '../../config/toko';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Modal from '../../components/Modal';
 import { KotakError, Spinner } from '../../components/Umum';
@@ -20,7 +21,7 @@ function rentang(p: Periode): { p_dari: string | null; p_sampai: string | null }
   return { p_dari: awalLalu.toISOString(), p_sampai: awalIni.toISOString() };
 }
 
-const linkReferal = (kode: string) => `${window.location.origin}/?ref=${kode}`;
+const linkReferal = (kode: string) => `${SITUS}/?ref=${kode}`;
 
 const FORM_AWAL = { kode: '', nama_pemilik: '', staf_id: '', diskon_persen: '5', komisi_persen: '7', aktif: true };
 type FormKode = typeof FORM_AWAL;

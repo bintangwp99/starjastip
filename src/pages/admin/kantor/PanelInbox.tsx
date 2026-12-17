@@ -1,3 +1,4 @@
+import { SITUS } from '../../../config/toko';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
@@ -250,7 +251,7 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
     const { data, error } = await panggilFungsi<{ bukti: string; alasan: string | null; kode: string | null }>('kantor-ai', {
       aksi: 'cek_bukti',
       pesan_id: p.id,
-      situs: window.location.origin,
+      situs: SITUS,
     });
     onSibuk(false);
     setCekBukti(null);
@@ -267,7 +268,7 @@ export default function PanelInbox({ onSibuk }: { onSibuk: (sibuk: boolean) => v
       const { data, error } = await panggilFungsi<{ percakapan: PercakapanWa }>('kantor-ai', {
         aksi: 'wa_draf',
         percakapan_id: id,
-        situs: window.location.origin,
+        situs: SITUS,
       });
       setMenyusun(false);
       onSibuk(false);

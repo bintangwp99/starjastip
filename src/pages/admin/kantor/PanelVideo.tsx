@@ -1,3 +1,4 @@
+import { DOMAIN } from '../../../config/toko';
 import { useEffect, useRef, useState } from 'react';
 import { LEBAR_STORY, TINGGI_STORY } from '../../../components/StorySlide';
 import { useToast } from '../../../context/ToastContext';
@@ -178,7 +179,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
       slide,
       kupon: v.kupon ?? t.desain?.kupon ?? null,
       tanggal: t.tanggal_tayang,
-      domain: window.location.host,
+      domain: DOMAIN,
       maskot,
       gaya,
       acak,

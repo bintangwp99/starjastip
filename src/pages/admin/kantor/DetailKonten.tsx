@@ -1,3 +1,4 @@
+import { SITUS, DOMAIN } from '../../../config/toko';
 import { useRef, useState } from 'react';
 import Modal from '../../../components/Modal';
 import StorySlide, { LEBAR_STORY, TINGGI_STORY } from '../../../components/StorySlide';
@@ -45,7 +46,7 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
 
   // Konten dengan kode referal → link otomatis memasang kode di checkout.
   const kodeRef = t.desain?.kupon?.kode ?? t.kode_referal ?? null;
-  const linkUrl = `${window.location.origin}${t.jadwal?.link_tujuan === 'katalog' ? '/katalog' : '/'}${kodeRef ? `?ref=${encodeURIComponent(kodeRef)}` : ''}`;
+  const linkUrl = `${SITUS}${t.jadwal?.link_tujuan === 'katalog' ? '/katalog' : '/'}${kodeRef ? `?ref=${encodeURIComponent(kodeRef)}` : ''}`;
   const slides = t.desain?.slides ?? [];
   const maskotOn = t.desain?.maskot !== false;
 
@@ -174,7 +175,7 @@ export default function DetailKonten({ tugas: t, produkMap, sibuk, onKerjakan, o
                       produk={s.produk_ids.map((id) => produkMap.get(id)).filter((p): p is Produk => !!p)}
                       tanggal={t.tanggal_tayang}
                       teksLink={t.jadwal?.teks_stiker_link ?? ''}
-                      domain={window.location.host}
+                      domain={DOMAIN}
                       kupon={t.desain?.kupon ?? null}
                       maskot={maskotOn}
                     />

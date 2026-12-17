@@ -3,6 +3,11 @@
 // =========================================================
 export const NAMA_TOKO = 'STARJASTIP';
 
+/** Alamat resmi website. Dipakai untuk semua link yang dibagikan (AI, WA, link referal, konten). */
+export const SITUS = 'https://starjastip.my.id';
+/** Domain tanpa https, untuk ditampilkan di poster/video. */
+export const DOMAIN = new URL(SITUS).host;
+
 /** Nomor WA admin dalam format internasional TANPA "+" (contoh: 6281234567890). */
 export const WA_ADMIN = '6281510315099';
 /** Nomor WA admin untuk ditampilkan ke pembeli. */

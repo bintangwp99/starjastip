@@ -1177,7 +1177,11 @@ const FAQ_TOKO = `Ketentuan toko (dari halaman Syarat & Ketentuan):
 // ---------------------------------------------------------
 /** Nadia menyusun draf balasan (tanpa menyimpan). `percakapan` = riwayat chat beberapa baris. */
 async function susunBalasan(db: Db, pesanAsli: string, kodeInput: string, situs: string, percakapan = false) {
-  const { produk, tutup } = await muatToko(db);
+  const [{ produk, tutup }, kodeAktif] = await Promise.all([muatToko(db), muatKode(db)]);
+  // Kode referal yang DISEBUT pembeli di chat → link otomatis memasang kodenya di checkout.
+  // Kode tidak pernah ditawarkan ke pembeli yang tidak menyebutnya (komisinya milik pemilik kode).
+  const refPembeli = kodeDisebut(pesanAsli, kodeAktif);
+  const qRef = refPembeli.length ? `?ref=${refPembeli[refPembeli.length - 1]}` : '';
   const pesan = samarkan(pesanAsli);
 
   // Kode pesanan dari isian atau terdeteksi di pesan pembeli.
@@ -1229,7 +1233,15 @@ ${pesan}
 
 ${infoPesanan || 'Pembeli tidak menyebut kode pesanan.'}
 
-Link yang boleh dipakai: katalog ${situs}/katalog · cek pesanan ${situs}/cek-pesanan
+Link yang boleh dipakai (tulis PERSIS seperti ini): katalog ${situs}/katalog${qRef} · beranda ${situs}/${qRef} · cek pesanan ${situs}/cek-pesanan
+${
+  refPembeli.length
+    ? `Pembeli menyebut kode referal resmi ${refPembeli.join(', ')} (${kodeAktif
+        .filter((k) => refPembeli.includes(k.kode))
+        .map((k) => `${k.kode}: hemat ${k.diskon_persen}% dari subtotal`)
+        .join('; ')}). Kode itu SAH. Saat memberi link katalog/beranda, pakai link di atas (kodenya otomatis terpasang di checkout) dan ingatkan diskonnya.`
+    : 'Pembeli tidak menyebut kode referal. JANGAN menawarkan atau mengarang kode referal/diskon apa pun. Jika pembeli menanyakan kode yang tidak ada di daftar resmi, bilang kodenya tidak berlaku.'
+}
 
 ${FAQ_TOKO}
 

@@ -1,3 +1,4 @@
+import { SITUS } from '../../../config/toko';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
@@ -48,7 +49,7 @@ export default function PanelCs({ onSibuk }: { onSibuk: (sibuk: boolean) => void
       aksi: 'balas_chat',
       pesan,
       kode_pesanan: kode.trim(),
-      situs: window.location.origin,
+      situs: SITUS,
     });
     setProses(false);
     onSibuk(false);
