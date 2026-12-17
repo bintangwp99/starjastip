@@ -188,7 +188,7 @@ export async function siapkanAset(adegan: AdeganVideo[], produk: Map<number, Pro
     document.fonts.load('600 40px Inter'),
   ]).catch(() => undefined);
   const foto = new Map<number, HTMLImageElement>();
-  const id = [...new Set(adegan.filter((a) => (a.jenis === 'produk' || a.jenis === 'drama') && a.produk_id).map((a) => a.produk_id))];
+  const id = [...new Set(adegan.filter((a) => a.produk_id).map((a) => a.produk_id))];
   await Promise.all(
     id.map(async (i) => {
       const p = produk.get(i);
@@ -987,6 +987,325 @@ function adeganDrama(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, ase
   }
 }
 
+// ---------- adegan "format unik": chat WA, kuis, nota tercetak, breaking news ----------
+let ID_VIDEO: number[] = []; // semua produk yang muncul di video (untuk nota)
+const rp = (p: Produk) => formatRupiah(hitungHargaJual(p.harga_aed));
+
+/** Chat WhatsApp: pesan pembeli (kiri) & admin (kanan) muncul satu per satu, lalu kartu produk. */
+function adeganChat(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  const dialog = (a.dialog ?? []).filter((d) => d.teks);
+  const p = aset.produk.get(a.produk_id);
+  const pesan: { kanan: boolean; teks: string; produk?: boolean }[] = dialog.map((d) => ({ kanan: d.siapa === 'star', teks: d.teks }));
+  if (p) pesan.push({ kanan: true, teks: '', produk: true });
+  const per = Math.max(0.7, (a.durasi - 0.6) / Math.max(1, pesan.length));
+  // bingkai HP
+  c.save();
+  c.globalAlpha *= jepit(t / 0.3);
+  kotakBulat(c, 60, 270, W - 120, 1380, 60);
+  c.fillStyle = '#111';
+  c.fill();
+  kotakBulat(c, 80, 290, W - 160, 1340, 46);
+  c.fillStyle = '#EFE7DD';
+  c.fill();
+  c.save();
+  kotakBulat(c, 80, 290, W - 160, 1340, 46);
+  c.clip();
+  c.fillStyle = '#075E54';
+  c.fillRect(80, 290, W - 160, 150);
+  c.fillStyle = '#F1D27A';
+  c.beginPath();
+  c.arc(170, 365, 44, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#081530';
+  c.font = '800 44px Inter, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText('★', 170, 367);
+  c.textAlign = 'left';
+  c.fillStyle = '#FFFFFF';
+  c.font = '800 40px Inter, sans-serif';
+  c.fillText('STARJASTIP', 240, 345);
+  c.font = '500 28px Inter, sans-serif';
+  c.fillStyle = 'rgba(255,255,255,0.85)';
+  const mengetik = pesan.findIndex((_, i) => t < (i + 1) * per) ;
+  c.fillText(mengetik >= 0 && t % per > per * 0.6 && pesan[mengetik]?.kanan ? 'sedang mengetik…' : 'online', 240, 392);
+  // gelembung pesan (yang terbaru di bawah, otomatis "menggulung")
+  const tampil = pesan.filter((_, i) => t >= i * per + 0.2);
+  let y = 1600;
+  const lebarMaks = 620;
+  for (let i = tampil.length - 1; i >= 0 && y > 470; i--) {
+    const m = tampil[i];
+    const idx = pesan.indexOf(m);
+    const q = pantul((t - idx * per - 0.2) / 0.35);
+    let h: number;
+    let w: number;
+    let baris: string[] = [];
+    if (m.produk) {
+      w = 640;
+      h = 250;
+    } else {
+      c.font = '500 40px Inter, sans-serif';
+      baris = bungkus(c, m.teks, lebarMaks - 60);
+      w = Math.min(lebarMaks, Math.max(...baris.map((b) => c.measureText(b).width)) + 70);
+      h = baris.length * 50 + 60;
+    }
+    y -= h + 22;
+    const x = m.kanan ? W - 110 - w : 110;
+    c.save();
+    c.translate(x + (m.kanan ? w : 0), y + h);
+    c.scale(q, q);
+    c.translate(-(x + (m.kanan ? w : 0)), -(y + h));
+    kotakBulat(c, x, y, w, h, 28);
+    c.fillStyle = m.kanan ? '#D9FDD3' : '#FFFFFF';
+    c.shadowColor = 'rgba(0,0,0,0.15)';
+    c.shadowOffsetY = 3;
+    c.fill();
+    c.shadowColor = 'transparent';
+    if (m.produk && p) {
+      c.save();
+      kotakBulat(c, x + 18, y + 18, 214, 214, 18);
+      c.clip();
+      fotoDalam(c, aset.fotoProduk.get(p.id), x + 18, y + 18, 214, 214, 1);
+      c.restore();
+      const akhir = teksTengah(c, p.nama, y + 70, { ukuran: 34, font: 'isi', tebal: 700, warna: '#111B21', maksBaris: 2, kiri: x + 254, lebar: w - 280 });
+      c.font = '900 46px Inter, sans-serif';
+      c.fillStyle = '#00732F';
+      c.textAlign = 'left';
+      c.fillText(rp(p), x + 254, akhir + 40);
+    } else {
+      c.fillStyle = '#111B21';
+      c.font = '500 40px Inter, sans-serif';
+      c.textAlign = 'left';
+      c.textBaseline = 'top';
+      baris.forEach((b, j) => c.fillText(b, x + 32, y + 26 + j * 50));
+      c.textBaseline = 'middle';
+    }
+    c.font = '500 22px Inter, sans-serif';
+    c.fillStyle = '#667781';
+    c.textAlign = 'right';
+    c.fillText(m.kanan ? '20.0' + (idx % 10) + ' ✓✓' : '20.0' + (idx % 10), x + w - 20, y + h - 18);
+    c.restore();
+  }
+  c.restore();
+  c.restore();
+}
+
+/** Kuis: pertanyaan + 2-4 pilihan, batas waktu berjalan, lalu jawaban benar menyala. */
+function adeganKuis(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  const pilihan = (a.dialog ?? []).filter((d) => d.teks).slice(0, 4);
+  const buka = a.durasi * 0.58; // detik jawaban dibuka
+  const terbuka = t >= buka;
+  c.save();
+  c.globalAlpha *= jepit(t / 0.3);
+  pil(c, '❓ KUIS', W / 2, 330, 44, P.aksen, P.latar[0]);
+  c.restore();
+  c.save();
+  masuk(c, a.animasi === 'ketik' ? 'pop' : a.animasi, t / 0.5);
+  const akhir = teksTengah(c, a.teks, 470, { ukuran: 76, warna: P.teks, maksBaris: 3 });
+  c.restore();
+  // batas waktu
+  const yBar = akhir + 40;
+  kotakBulat(c, 140, yBar, W - 280, 22, 11);
+  c.fillStyle = 'rgba(255,255,255,0.2)';
+  c.fill();
+  kotakBulat(c, 140, yBar, (W - 280) * (1 - jepit(t / buka)), 22, 11);
+  c.fillStyle = terbuka ? '#22C55E' : P.aksen;
+  c.fill();
+  const huruf = ['A', 'B', 'C', 'D'];
+  pilihan.forEach((d, i) => {
+    const q = keluar((t - 0.3 - i * 0.18) / 0.4);
+    const benar = d.siapa === 'star';
+    const y = yBar + 90 + i * 170;
+    c.save();
+    c.globalAlpha *= q * (terbuka && !benar ? 0.35 : 1);
+    c.translate((1 - q) * (i % 2 ? 300 : -300), 0);
+    const denyut = terbuka && benar ? 1 + 0.04 * Math.sin(t * 10) : 1;
+    c.translate(W / 2, y + 65);
+    c.scale(denyut, denyut);
+    c.translate(-W / 2, -(y + 65));
+    kotakBulat(c, 120, y, W - 240, 130, 65);
+    c.fillStyle = terbuka && benar ? '#22C55E' : 'rgba(255,255,255,0.95)';
+    c.fill();
+    c.fillStyle = terbuka && benar ? '#FFFFFF' : '#081530';
+    c.font = '900 50px Inter, sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText(terbuka && benar ? '✓' : huruf[i], 170, y + 67);
+    teksTengah(c, d.teks, y + 67, { ukuran: 42, font: 'isi', tebal: 800, warna: terbuka && benar ? '#FFFFFF' : '#081530', maksBaris: 2, kiri: 250, lebar: W - 420 });
+    c.restore();
+  });
+  // setelah terjawab: kartu produk + harga
+  const p = aset.produk.get(a.produk_id);
+  if (terbuka && p) {
+    const q = pantul((t - buka - 0.2) / 0.5);
+    const y = yBar + 90 + pilihan.length * 170 + 10;
+    c.save();
+    c.translate(W / 2, y + 60);
+    c.scale(q, q);
+    c.translate(-W / 2, -(y + 60));
+    pil(c, `${p.nama.slice(0, 26)} · ${rp(p)}`, W / 2, y + 60, 40);
+    c.restore();
+  }
+}
+
+/** Nota belanja keluar dari mesin kasir: daftar produk + ongkir Rp0 + total. */
+function adeganNota(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  const daftar = [...new Set([a.produk_id, ...ID_VIDEO])].map((id) => aset.produk.get(id)).filter((p): p is Produk => !!p).slice(0, 4);
+  const total = daftar.reduce((s, p) => s + hitungHargaJual(p.harga_aed), 0);
+  c.save();
+  c.globalAlpha *= jepit(t / 0.3);
+  teksTengah(c, a.teks, 330, { ukuran: 64, warna: P.teks, maksBaris: 2 });
+  c.restore();
+  // mesin kasir (celah)
+  kotakBulat(c, 110, 470, W - 220, 70, 35);
+  c.fillStyle = '#1F2937';
+  c.fill();
+  c.fillStyle = '#000';
+  c.fillRect(170, 500, W - 340, 12);
+  // kertas keluar perlahan
+  const tinggiPenuh = 230 + daftar.length * 110 + 300;
+  const tinggi = tinggiPenuh * keluar(t / Math.max(1.2, a.durasi * 0.6));
+  const x = 190;
+  const w = W - 380;
+  c.save();
+  c.beginPath();
+  c.rect(0, 506, W, H);
+  c.clip();
+  c.translate(0, 506 + tinggi - tinggiPenuh);
+  c.fillStyle = '#FFFDF7';
+  c.shadowColor = 'rgba(0,0,0,0.3)';
+  c.shadowBlur = 30;
+  c.fillRect(x, 0, w, tinggiPenuh);
+  c.shadowBlur = 0;
+  // gerigi bawah
+  c.beginPath();
+  for (let i = 0; i <= w / 26; i++) {
+    c.moveTo(x + i * 26, tinggiPenuh);
+    c.lineTo(x + i * 26 + 13, tinggiPenuh + 16);
+    c.lineTo(x + i * 26 + 26, tinggiPenuh);
+  }
+  c.fill();
+  const mono = (teks: string, xx: number, yy: number, ukuran = 34, rata: CanvasTextAlign = 'left', tebal = 700) => {
+    c.font = `${tebal} ${ukuran}px "Courier New", monospace`;
+    c.fillStyle = '#1A1A1A';
+    c.textAlign = rata;
+    c.textBaseline = 'middle';
+    c.fillText(teks, xx, yy);
+  };
+  const garis = (yy: number) => mono('-'.repeat(34), W / 2, yy, 30, 'center', 400);
+  mono('★ STARJASTIP ★', W / 2, 60, 46, 'center', 900);
+  mono('DUBAI → RUMAHMU', W / 2, 115, 28, 'center');
+  garis(160);
+  daftar.forEach((p, i) => {
+    const yy = 230 + i * 110;
+    c.save();
+    kotakBulat(c, x + 30, yy - 40, 80, 80, 10);
+    c.clip();
+    fotoDalam(c, aset.fotoProduk.get(p.id), x + 30, yy - 40, 80, 80, 1);
+    c.restore();
+    c.font = '700 28px "Courier New", monospace';
+    const nama = bungkus(c, p.nama, w - 360)[0] ?? '';
+    mono(nama, x + 130, yy - 14, 28);
+    mono(rp(p), x + w - 30, yy + 22, 32, 'right', 900);
+  });
+  const yb = 230 + daftar.length * 110 - 20;
+  garis(yb);
+  mono('ONGKIR INTL', x + 30, yb + 50, 32);
+  mono('Rp0', x + w - 30, yb + 50, 32, 'right', 900);
+  mono('TOTAL', x + 30, yb + 110, 44, 'left', 900);
+  mono(formatRupiah(total), x + w - 30, yb + 110, 44, 'right', 900);
+  garis(yb + 160);
+  mono(`PO TUTUP ${PO_TUTUP.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }).toUpperCase()}`, W / 2, yb + 210, 30, 'center');
+  c.restore();
+  // stempel "LUNAS TANPA ONGKIR" di akhir
+  const s = pantul((t - a.durasi * 0.7) / 0.35);
+  if (s > 0.01) {
+    c.save();
+    c.translate(W / 2 + 160, 1250);
+    c.rotate(-0.25);
+    c.scale(s, s);
+    c.strokeStyle = '#DC2626';
+    c.lineWidth = 10;
+    kotakBulat(c, -230, -70, 460, 140, 20);
+    c.stroke();
+    c.fillStyle = '#DC2626';
+    c.font = '900 52px Inter, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('TANPA ONGKIR', 0, 4);
+    c.restore();
+  }
+}
+
+/** Breaking news: label LIVE berkedip, foto produk sebagai "liputan", headline & ticker berjalan. */
+function adeganBerita(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  const p = aset.produk.get(a.produk_id);
+  // "rekaman" liputan
+  c.save();
+  c.globalAlpha *= jepit(t / 0.25);
+  c.fillStyle = '#000';
+  c.fillRect(60, 300, W - 120, 960);
+  c.save();
+  c.beginPath();
+  c.rect(60, 300, W - 120, 960);
+  c.clip();
+  fotoDalam(c, p ? aset.fotoProduk.get(p.id) : undefined, 60, 300, W - 120, 960, 1 + t * 0.05);
+  // garis scan TV
+  c.fillStyle = 'rgba(0,0,0,0.06)';
+  for (let y = 300; y < 1260; y += 8) c.fillRect(60, y, W - 120, 3);
+  c.restore();
+  // LIVE berkedip + jam
+  kotakBulat(c, 90, 330, 320, 64, 32);
+  c.fillStyle = 'rgba(0,0,0,0.7)';
+  c.fill();
+  if (Math.floor(t * 2) % 2 === 0) {
+    c.fillStyle = '#DC2626';
+    c.beginPath();
+    c.arc(120, 360, 16, 0, Math.PI * 2);
+    c.fill();
+  }
+  c.font = '900 38px Inter, sans-serif';
+  c.fillStyle = '#FFFFFF';
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.fillText('LIVE · DUBAI', 150, 362);
+  c.restore();
+  // pita BREAKING NEWS
+  const q = keluar((t - 0.2) / 0.4);
+  c.save();
+  c.translate(-(1 - q) * W, 0);
+  c.fillStyle = '#DC2626';
+  c.fillRect(0, 1230, 520, 80);
+  c.font = '900 46px Inter, sans-serif';
+  c.fillStyle = '#FFFFFF';
+  c.textAlign = 'left';
+  c.fillText('BREAKING NEWS', 40, 1272);
+  c.restore();
+  // headline
+  c.save();
+  c.translate((1 - keluar((t - 0.4) / 0.4)) * W, 0);
+  c.fillStyle = '#FFFFFF';
+  c.fillRect(0, 1310, W, 210);
+  teksTengah(c, a.teks, 1370, { ukuran: 58, warna: '#0B0B0B', maksBaris: 2, kiri: 40, lebar: W - 80 });
+  c.restore();
+  // ticker berjalan
+  c.fillStyle = '#0E2147';
+  c.fillRect(0, 1520, W, 76);
+  const ticker = `${a.subteks || 'Oleh-oleh asli UAE'}  •  ${p ? `${p.nama} ${rp(p)}` : ''}  •  Tanpa ongkir internasional  •  PO ditutup ${PO_TUTUP.toLocaleDateString('id-ID', { day: 'numeric', month: 'long' })}  •  `;
+  c.font = '800 36px Inter, sans-serif';
+  const lebar = c.measureText(ticker).width;
+  const geser = (t * 260) % lebar;
+  c.fillStyle = '#F1D27A';
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.save();
+  c.beginPath();
+  c.rect(0, 1520, W, 76);
+  c.clip();
+  c.fillText(ticker + ticker, -geser, 1559);
+  c.restore();
+}
+
 /** Tanda tanya melayang (tokoh bingung di mode 3D). */
 function tandaTanya(c: CanvasRenderingContext2D, x: number, y: number, t: number) {
   c.save();
@@ -1051,6 +1370,16 @@ function varianProduk(a: AdeganVideo, i: number) {
 
 export const durasiTotal = (adegan: AdeganVideo[]) => adegan.reduce((s, a) => s + a.durasi, 0);
 
+/** Adegan format unik; true jika jenisnya dikenali. */
+function adeganUnik(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
+  if (a.jenis === 'chat') adeganChat(c, a, t, aset);
+  else if (a.jenis === 'kuis') adeganKuis(c, a, t, aset);
+  else if (a.jenis === 'nota') adeganNota(c, a, t, aset);
+  else if (a.jenis === 'berita') adeganBerita(c, a, t, aset);
+  else return false;
+  return true;
+}
+
 function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, i: number, proj: Proyeksi | null = null) {
   if (proj) {
     // Mode 3D: tokoh & produk sudah dirender 3D, di sini hanya teks/balon/kartu.
@@ -1061,7 +1390,9 @@ function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, as
     else if (a.jenis === 'kupon') adeganKupon(c, a, t, { ...aset, maskot: false });
     else if (a.jenis === 'hitung_mundur') adeganHitungMundur(c, a, t, { ...aset, maskot: false });
     else if (a.jenis === 'penutup') adeganPenutup(c, a, t, aset);
-    else {
+    else if (adeganUnik(c, a, t, aset)) {
+      /* sudah digambar */
+    } else {
       adeganPembuka(c, a, t, { ...aset, maskot: true });
       if (proj.star)
         balonKata(c, 520, proj.star.y + 60, 500, a.ucapan || 'Halo Kak! 👋 Oleh-oleh asli UAE nih!', proj.star.x + 90, proj.star.y + 160, (t - 0.7) / 0.35);
@@ -1076,7 +1407,7 @@ function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, as
   else if (a.jenis === 'kupon') adeganKupon(c, a, t, aset);
   else if (a.jenis === 'hitung_mundur') adeganHitungMundur(c, a, t, aset);
   else if (a.jenis === 'penutup') adeganPenutup(c, a, t, aset);
-  else adeganPembuka(c, a, t, aset);
+  else if (!adeganUnik(c, a, t, aset)) adeganPembuka(c, a, t, aset);
   if (aset.maskot) maskotAdegan(c, a, t, a.jenis === 'produk' ? varianProduk(a, i) : (i + ACAK) % 3);
   if (a.jenis !== 'slide') footer(c);
 }
@@ -1113,6 +1444,7 @@ function maskotAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, va
 export function gambarFrame(c: CanvasRenderingContext2D, adegan: AdeganVideo[], aset: AsetVideo, waktu: number) {
   P = PALET[aset.gaya] ?? PALET.navy;
   ACAK = aset.acak;
+  ID_VIDEO = adegan.map((x) => x.produk_id).filter(Boolean);
   let proj: Proyeksi | null = null;
   if (aset.dunia && adegan.length) {
     // cari adegan aktif, render dunia 3D-nya sebagai latar

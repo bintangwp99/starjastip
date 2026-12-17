@@ -39,7 +39,7 @@ export interface Proyeksi {
 }
 
 // ---------------------------------------------------------
-// Tokoh kartun 3D (bentuk sederhana, warna sama dengan maskot 2D)
+// Tokoh 3D bergaya figur mainan balok (warna sama dengan maskot 2D)
 // ---------------------------------------------------------
 interface Tokoh {
   akar: THREE.Group;
@@ -67,113 +67,103 @@ function bayang<T extends THREE.Object3D>(m: T): T {
 }
 
 function buatTokoh(R: Rupa): Tokoh {
+  // Figur mainan balok: kepala kotak + kancing, badan trapesium, kaki & lengan balok, plastik mengilap.
+  const plastik = (warna: string, o: THREE.MeshStandardMaterialParameters = {}) => bahan(warna, { roughness: 0.32, metalness: 0.02, ...o });
+  const kotak = (w: number, h: number, d: number, warna: string, x = 0, y = 0, z = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), plastik(warna));
+    m.position.set(x, y, z);
+    return m;
+  };
   const akar = new THREE.Group();
   const badan = new THREE.Group();
   akar.add(badan);
+  const celana = R.rambut ? '#1E3A5F' : R.baju;
 
-  // sepatu
-  for (const x of [-0.13, 0.13]) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), bahan(R.sepatu));
-    s.scale.set(1, 0.6, 1.5);
-    s.position.set(x, 0.05, 0.04);
-    badan.add(s);
+  // kaki balok + sepatu
+  for (const x of [-0.11, 0.11]) {
+    badan.add(kotak(0.2, 0.4, 0.24, celana, x, 0.28, 0));
+    badan.add(kotak(0.22, 0.08, 0.3, R.sepatu, x, 0.04, 0.03));
   }
-  // gamis / kaos (kerucut terpotong)
-  const tubuh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 0.86, 28), bahan(R.bajuTerang));
-  tubuh.position.y = 0.53;
-  badan.add(tubuh);
-  const rok = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.08, 28), bahan(R.baju));
-  rok.position.y = 0.12;
-  badan.add(rok);
+  // pinggul
+  badan.add(kotak(0.48, 0.12, 0.26, R.rambut ? '#16304D' : R.bajuTerang, 0, 0.53, 0));
+  // badan trapesium (prisma 4 sisi)
+  const tubuh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.31, 0.48, 4, 1), plastik(R.bajuTerang));
+  tubuh.rotation.y = Math.PI / 4;
+  tubuh.scale.set(1, 1, 0.62);
+  const wadahTubuh = new THREE.Group();
+  wadahTubuh.add(tubuh);
+  wadahTubuh.position.y = 0.83;
+  badan.add(wadahTubuh);
   if (!R.rambut) {
-    // sabuk emas + bintang di dada
-    const sabuk = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.025, 8, 32), bahan('#D4A93A', { metalness: 0.6, roughness: 0.3 }));
-    sabuk.rotation.x = Math.PI / 2;
-    sabuk.position.y = 0.6;
-    sabuk.scale.set(1, 1, 1);
-    badan.add(sabuk);
+    badan.add(kotak(0.44, 0.05, 0.2, '#D4A93A', 0, 0.66, 0.02));
     const bintang = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), bahan('#F1D27A', { metalness: 0.7, roughness: 0.25, emissive: '#5a4510' }));
-    bintang.position.set(0, 0.8, 0.27);
+    bintang.position.set(0, 0.86, 0.13);
     badan.add(bintang);
   } else {
-    const kerah = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 8, 24), bahan('#FFFFFF'));
-    kerah.rotation.x = Math.PI / 2;
-    kerah.position.y = 0.95;
+    const kerah = kotak(0.16, 0.04, 0.02, '#FFFFFF', 0, 1.02, 0.11);
     badan.add(kerah);
   }
+  // leher
+  const leher = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.06, 12), plastik(R.kulit));
+  leher.position.y = 1.09;
+  badan.add(leher);
 
-  // kepala
+  // kepala kotak
   const kepala = new THREE.Group();
-  kepala.position.y = 1.25;
+  kepala.position.y = 1.27;
   badan.add(kepala);
-  const wajah = new THREE.Mesh(new THREE.SphereGeometry(0.27, 32, 24), bahan(R.kulit, { roughness: 0.7 }));
-  kepala.add(wajah);
+  kepala.add(kotak(0.36, 0.34, 0.32, R.kulit));
+  const kancing = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 20), plastik(R.rambut ? R.kulit : R.hijab));
+  kancing.position.y = R.rambut ? 0.27 : 0.29;
+  kepala.add(kancing);
   if (!R.rambut) {
-    // hijab: bola di belakang kepala + kerudung menjuntai ke bahu
-    const hijab = new THREE.Mesh(new THREE.SphereGeometry(0.315, 32, 24), bahan(R.hijab, { metalness: 0.15 }));
-    hijab.position.set(0, 0.02, -0.06);
-    kepala.add(hijab);
-    const juntai = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 0.3, 28, 1, true), bahan(R.hijab, { side: THREE.DoubleSide }));
-    juntai.position.set(0, -0.26, -0.02);
-    kepala.add(juntai);
-    const dahi = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.05, 10, 32, Math.PI), bahan(R.hijabGelap));
-    dahi.position.set(0, 0.02, 0.04);
-    dahi.rotation.x = -0.35;
-    kepala.add(dahi);
+    // hijab balok: membungkus belakang & samping kepala, lipatan di dahi & bawah dagu
+    kepala.add(kotak(0.46, 0.5, 0.34, R.hijab, 0, 0.02, -0.06));
+    kepala.add(kotak(0.4, 0.07, 0.06, R.hijab, 0, 0.16, 0.15));
+    kepala.add(kotak(0.46, 0.08, 0.38, R.hijabGelap, 0, -0.22, -0.02));
   } else {
-    const rambut = new THREE.Mesh(new THREE.SphereGeometry(0.285, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2.1), bahan(R.hijab, { roughness: 0.9 }));
-    rambut.position.set(0, 0.03, -0.02);
-    rambut.rotation.x = -0.25;
-    kepala.add(rambut);
-    for (const x of [-0.27, 0.27]) {
-      const telinga = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), bahan(R.kulit));
-      telinga.position.set(x, -0.02, 0);
-      kepala.add(telinga);
-    }
+    kepala.add(kotak(0.4, 0.14, 0.36, R.hijab, 0, 0.18, -0.01));
+    kepala.add(kotak(0.24, 0.06, 0.05, R.hijab, -0.06, 0.11, 0.16));
+    kepala.add(kotak(0.05, 0.14, 0.3, R.hijab, 0.19, 0.08, -0.02));
   }
   const mata: THREE.Mesh[] = [];
-  for (const x of [-0.09, 0.09]) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 10), bahan('#1F2937', { roughness: 0.2 }));
-    m.position.set(x, 0.03, 0.25);
-    m.scale.set(1, 1.25, 0.6);
+  for (const x of [-0.08, 0.08]) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), bahan('#111827', { roughness: 0.2 }));
+    m.position.set(x, 0.02, 0.162);
+    m.scale.set(1, 1.25, 0.4);
     kepala.add(m);
     mata.push(m);
-    const kilau = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), bahan('#FFFFFF', { emissive: '#FFFFFF' }));
-    kilau.position.set(x + 0.012, 0.045, 0.275);
+    const kilau = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), bahan('#FFFFFF', { emissive: '#FFFFFF' }));
+    kilau.position.set(x + 0.01, 0.035, 0.172);
     kepala.add(kilau);
-    const pipi = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), bahan('#F472B6', { transparent: true, opacity: 0.45 }));
-    pipi.position.set(x * 1.6, -0.06, 0.22);
-    pipi.scale.set(1, 0.6, 0.4);
+    const pipi = kotak(0.06, 0.025, 0.005, '#F472B6', x * 1.55, -0.05, 0.161);
+    (pipi.material as THREE.MeshStandardMaterial).transparent = true;
+    (pipi.material as THREE.MeshStandardMaterial).opacity = 0.55;
     kepala.add(pipi);
   }
   const alis: THREE.Mesh[] = [];
-  for (const x of [-0.09, 0.09]) {
-    const a = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.014, 0.01), bahan('#1F2937'));
-    a.position.set(x, 0.11, 0.255);
+  for (const x of [-0.08, 0.08]) {
+    const a = kotak(0.07, 0.016, 0.008, '#1F2937', x, 0.09, 0.164);
     a.visible = false;
     kepala.add(a);
     alis.push(a);
   }
-  const mulut = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), bahan('#9F1239'));
-  mulut.position.set(0, -0.1, 0.25);
-  mulut.scale.set(1.4, 0.35, 0.5);
+  const mulut = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), bahan('#111827'));
+  mulut.position.set(0, -0.08, 0.16);
+  mulut.scale.set(1.4, 0.35, 0.3);
   kepala.add(mulut);
 
-  // lengan: pivot di bahu, lengan menggantung ke bawah
+  // lengan balok: pivot di bahu, menggantung ke bawah, tangan kotak
   const buatLengan = (x: number) => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, 0.9, 0);
-    const lengan = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.42, 12), bahan(R.baju));
-    lengan.position.y = -0.21;
-    pivot.add(lengan);
-    const tangan = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), bahan(R.kulit));
-    tangan.position.y = -0.45;
-    pivot.add(tangan);
+    pivot.position.set(x, 1.0, 0);
+    pivot.add(kotak(0.12, 0.38, 0.14, R.baju, 0, -0.18, 0));
+    pivot.add(kotak(0.12, 0.1, 0.12, R.kulit, 0, -0.42, 0));
     badan.add(pivot);
     return pivot;
   };
-  const lenganA = buatLengan(0.3);
-  const lenganB = buatLengan(-0.3);
+  const lenganA = buatLengan(0.23);
+  const lenganB = buatLengan(-0.23);
 
   // batang cokelat berbungkus emas di tangan B
   const cokelat = new THREE.Group();
@@ -182,7 +172,7 @@ function buatTokoh(R: Rupa): Tokoh {
   const bungkus = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.05), bahan('#D4A93A', { metalness: 0.7, roughness: 0.25 }));
   bungkus.position.y = 0.06;
   cokelat.add(batang, bungkus);
-  cokelat.position.set(0, -0.52, 0.04);
+  cokelat.position.set(0, -0.5, 0.06);
   lenganB.add(cokelat);
 
   bayang(akar);

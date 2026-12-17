@@ -1,5 +1,5 @@
 // =========================================================
-// Maskot kartun STARJASTIP ("Kak Star") untuk video Raka.
+// Maskot STARJASTIP ("Kak Star") bergaya figur mainan balok untuk poster & video Raka.
 // Digambar langsung di canvas (tanpa gambar luar), warna brand navy + emas.
 // Satuan lokal: tinggi tubuh 100 (kaki di y=0, puncak kepala di y≈-100).
 // =========================================================
@@ -80,22 +80,44 @@ function sudutLengan(pose: PoseMaskot, t: number): [number, number] {
   }
 }
 
+/** Kotak bersudut sedikit membulat (gaya mainan balok plastik). */
+function balok(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r = 1.6) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+/** Kilap plastik: garis terang tipis di sisi kiri balok. */
+function kilap(c: CanvasRenderingContext2D, x: number, y: number, h: number) {
+  c.fillStyle = 'rgba(255,255,255,0.28)';
+  c.fillRect(x, y, 1.6, h);
+}
+
+/** Lengan balok + tangan kotak. Kembalikan posisi tangan. */
 function lengan(c: CanvasRenderingContext2D, bahuX: number, bahuY: number, sudut: number, R: Rupa) {
-  const panjang = 25;
-  const ux = bahuX + Math.cos(sudut) * panjang;
-  const uy = bahuY + Math.sin(sudut) * panjang;
-  c.strokeStyle = R.baju;
-  c.lineWidth = 8;
-  c.lineCap = 'round';
-  c.beginPath();
-  c.moveTo(bahuX, bahuY);
-  c.lineTo(ux, uy);
-  c.stroke();
-  c.fillStyle = R.kulit;
-  c.beginPath();
-  c.arc(ux, uy, 4.6, 0, Math.PI * 2);
+  const panjang = 22;
+  c.save();
+  c.translate(bahuX, bahuY);
+  c.rotate(sudut - Math.PI / 2);
+  balok(c, -4.2, -2, 8.4, panjang, 2.2);
+  c.fillStyle = R.baju;
   c.fill();
-  return [ux, uy] as const;
+  c.fillStyle = 'rgba(255,255,255,0.18)';
+  c.fillRect(-3.4, 0, 1.4, panjang - 4);
+  // pergelangan + tangan kotak
+  c.fillStyle = R.kulit;
+  balok(c, -2.4, panjang - 2, 4.8, 2.6, 0.6);
+  c.fill();
+  balok(c, -4, panjang + 0.2, 8, 7, 1.8);
+  c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.18)';
+  c.fillRect(-1, panjang + 2, 2, 4); // celah genggaman
+  c.restore();
+  return [bahuX + Math.cos(sudut) * (panjang + 3), bahuY + Math.sin(sudut) * (panjang + 3)] as const;
 }
 
 function bintang(c: CanvasRenderingContext2D, cx: number, cy: number, r: number, warna: string) {
@@ -110,14 +132,19 @@ function bintang(c: CanvasRenderingContext2D, cx: number, cy: number, r: number,
   c.fill();
 }
 
-/** Gambar maskot. Kembalikan posisi kepala (piksel) untuk menaruh balon kata. */
+/**
+ * Gambar maskot bergaya figur mainan balok (kepala kotak, badan trapesium,
+ * lengan & kaki balok, tangan kotak). Kembalikan posisi kepala untuk balon kata.
+ */
 export function gambarMaskot(c: CanvasRenderingContext2D, o: OpsiMaskot) {
   const R = o.rupa ?? RUPA_MASKOT;
   const s = o.tinggi / 100;
   const m = keluar(o.masuk ?? 1);
   const geserMasuk = (1 - m) * (o.cermin ? 1 : -1) * 600;
   const lompat = o.pose === 'loncat' ? -Math.abs(Math.sin(o.t * 6)) * 12 : o.pose === 'sorak' ? -Math.abs(Math.sin(o.t * 7)) * 4 : 0;
-  const goyang = Math.sin(o.t * 2.2) * 0.03;
+  const goyang = Math.sin(o.t * 2.2) * 0.025;
+  const langkah = o.pose === 'loncat' || o.pose === 'sorak' ? Math.sin(o.t * 7) * 3 : 0;
+  const celana = R.rambut ? '#1E3A5F' : R.baju; // teman: celana jeans; Kak Star: gamis panjang
 
   c.save();
   c.globalAlpha *= jepit(m * 1.5);
@@ -127,165 +154,191 @@ export function gambarMaskot(c: CanvasRenderingContext2D, o: OpsiMaskot) {
   // bayangan (tidak ikut melompat)
   c.fillStyle = 'rgba(0,0,0,0.28)';
   c.beginPath();
-  c.ellipse(0, 0, 24 + lompat * 0.6, 4.5, 0, 0, Math.PI * 2);
+  c.ellipse(0, 0, 22 + lompat * 0.6, 4, 0, 0, Math.PI * 2);
   c.fill();
 
   c.translate(0, lompat);
   c.rotate(goyang);
 
-  // kaki & sepatu
-  c.fillStyle = R.sepatu;
-  for (const kx of [-8, 8]) {
-    c.fillRect(kx - 3, -14, 6, 12);
-    c.beginPath();
-    c.ellipse(kx + 1.5, -1.5, 6, 3, 0, 0, Math.PI * 2);
+  // kaki balok + sepatu
+  for (const [kx, d] of [
+    [-8, langkah],
+    [8, -langkah],
+  ] as const) {
+    c.fillStyle = celana;
+    balok(c, kx - 7.2, -30 + d * 0.3, 14.4, 27, 1.4);
+    c.fill();
+    kilap(c, kx - 6.2, -28 + d * 0.3, 22);
+    c.fillStyle = R.sepatu;
+    balok(c, kx - 7.6, -4, 15.2, 4.5, 1.2);
     c.fill();
   }
+  // pinggul + garis kaki
+  c.fillStyle = R.rambut ? '#16304D' : R.bajuTerang;
+  balok(c, -16, -36, 32, 7.5, 1.4);
+  c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.25)';
+  c.fillRect(-0.6, -29, 1.2, 25);
 
-  // lengan belakang (kiri) digambar sebelum badan
+  // lengan belakang (kiri) di belakang badan
   const [sKanan, sKiri] = sudutLengan(o.pose, o.t);
-  lengan(c, -13, -54, sKiri, R);
+  lengan(c, -15, -56, sKiri, R);
 
-  // gamis (badan)
-  const g = c.createLinearGradient(0, -60, 0, -12);
+  // badan trapesium
+  const g = c.createLinearGradient(-17, -60, 17, -36);
   g.addColorStop(0, R.bajuTerang);
   g.addColorStop(1, R.baju);
   c.fillStyle = g;
   c.beginPath();
-  c.moveTo(-15, -58);
-  c.quadraticCurveTo(0, -62, 15, -58);
-  c.lineTo(23, -12);
-  c.quadraticCurveTo(0, -8, -23, -12);
+  c.moveTo(-12.5, -61);
+  c.lineTo(12.5, -61);
+  c.lineTo(17, -36);
+  c.lineTo(-17, -36);
+  c.closePath();
+  c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.22)';
+  c.beginPath();
+  c.moveTo(-12, -60);
+  c.lineTo(-10.2, -60);
+  c.lineTo(-14.6, -37);
+  c.lineTo(-16.3, -37);
   c.closePath();
   c.fill();
   if (R.rambut) {
-    // kaos: kerah putih & leher
+    // kaos: kerah V putih + saku
     c.strokeStyle = '#FFFFFF';
-    c.lineWidth = 1.6;
+    c.lineWidth = 1.8;
     c.beginPath();
-    c.arc(0, -59, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+    c.moveTo(-5, -61);
+    c.lineTo(0, -55);
+    c.lineTo(5, -61);
     c.stroke();
-    c.fillStyle = R.kulit;
-    c.fillRect(-4, -62, 8, 5);
+    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.lineWidth = 1;
+    c.strokeRect(4, -51, 6, 6);
   } else {
-    // sabuk emas & bintang
+    // sabuk emas + lencana bintang
     c.fillStyle = R.hijab;
-    c.fillRect(-18, -37, 36, 3.5);
-    bintang(c, 0, -46, 4.5, R.hijab);
+    c.fillRect(-16.4, -41, 32.8, 3.4);
+    bintang(c, 0, -50, 5, R.hijab);
   }
 
-  // hijab (belakang + menjuntai ke bahu)
-  if (!R.rambut) {
-  c.fillStyle = R.hijab;
-  c.beginPath();
-  c.arc(0, -76, 19.5, Math.PI, 0);
-  c.lineTo(21, -60);
-  c.quadraticCurveTo(22, -50, 14, -48);
-  c.quadraticCurveTo(0, -44, -14, -48);
-  c.quadraticCurveTo(-22, -50, -21, -60);
-  c.closePath();
-  c.fill();
-  c.strokeStyle = R.hijabGelap;
-  c.lineWidth = 1.2;
-  c.beginPath();
-  c.moveTo(-12, -52);
-  c.quadraticCurveTo(0, -49, 12, -52);
-  c.stroke();
-  }
-
-  // wajah
+  // leher
   c.fillStyle = R.kulit;
-  c.beginPath();
-  c.ellipse(0, -73, 13, 14, 0, 0, Math.PI * 2);
+  balok(c, -4.5, -64.5, 9, 4.5, 0.8);
   c.fill();
-  if (R.rambut) {
-    // telinga + rambut pendek dengan poni
-    c.fillStyle = R.kulit;
-    for (const tx of [-13, 13]) {
-      c.beginPath();
-      c.arc(tx, -73, 2.8, 0, Math.PI * 2);
-      c.fill();
-    }
+
+  // hijab balok (di belakang wajah) atau rambut balok
+  if (!R.rambut) {
     c.fillStyle = R.hijab;
+    balok(c, -16.5, -96, 33, 38, 5);
+    c.fill();
+    c.fillStyle = R.hijabGelap;
+    c.fillRect(-16.5, -64, 33, 2.4); // lipatan bawah hijab
+    kilap(c, -15, -92, 26);
+  }
+
+  // kepala kotak + "kancing" di atas (khas figur mainan)
+  c.fillStyle = R.rambut ? R.kulit : R.hijab;
+  balok(c, -6, -99.5, 12, 4.5, 1);
+  c.fill();
+  c.fillStyle = R.kulit;
+  if (R.rambut) {
+    balok(c, -12.5, -90, 25, 26, 4);
+    c.fill();
+    kilap(c, -11, -87, 18);
+    // rambut balok dengan poni miring
+    c.fillStyle = R.hijab;
+    balok(c, -14, -95.5, 28, 11, 3);
+    c.fill();
     c.beginPath();
-    c.ellipse(0, -81, 14.5, 9.5, 0, Math.PI, 0);
-    c.lineTo(14, -77);
-    c.quadraticCurveTo(4, -83, -6, -80);
-    c.quadraticCurveTo(-11, -79, -14, -76);
+    c.moveTo(-14, -86);
+    c.lineTo(4, -86);
+    c.lineTo(-6, -81);
+    c.lineTo(-14, -80);
     c.closePath();
     c.fill();
+    c.fillRect(10.5, -88, 3.5, 9); // cambang
   } else {
-    // lipatan hijab di dahi
-    c.fillStyle = R.hijab;
-    c.beginPath();
-    c.ellipse(0, -87, 14, 5, 0, 0, Math.PI * 2);
+    // wajah di dalam bingkai hijab
+    balok(c, -11, -89, 22, 23.5, 3.5);
     c.fill();
-  }
-  if (o.pose === 'bingung') {
-    // alis miring tanda bingung
-    c.strokeStyle = '#1F2937';
-    c.lineWidth = 1.3;
-    c.beginPath();
-    c.moveTo(-8, -80);
-    c.lineTo(-2.5, -79);
-    c.moveTo(2.5, -81.5);
-    c.lineTo(8, -79.5);
-    c.stroke();
+    c.fillStyle = R.hijab;
+    balok(c, -12, -92, 24, 5, 2); // lipatan dahi
+    c.fill();
   }
 
-  // mata (berkedip tiap ±3 detik)
+  // wajah (gaya cetak: mata titik, alis tebal pendek)
+  const yM = R.rambut ? -77.5 : -78;
+  if (o.pose === 'bingung') {
+    c.strokeStyle = '#1F2937';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(-7.5, yM - 5);
+    c.lineTo(-2.5, yM - 4);
+    c.moveTo(2.5, yM - 6.5);
+    c.lineTo(7.5, yM - 4.5);
+    c.stroke();
+  } else {
+    c.fillStyle = '#1F2937';
+    c.fillRect(-7.5, yM - 5.2, 4.6, 1.3);
+    c.fillRect(2.9, yM - 5.2, 4.6, 1.3);
+  }
   const kedip = o.t % 3.2 > 3.05 ? 0.15 : 1;
-  c.fillStyle = '#1F2937';
+  c.fillStyle = '#111827';
   for (const ex of [-5, 5]) {
     c.beginPath();
-    c.ellipse(ex, -75, 1.9, 2.3 * kedip, 0, 0, Math.PI * 2);
+    c.ellipse(ex, yM, 1.7, 2.2 * kedip, 0, 0, Math.PI * 2);
     c.fill();
   }
-  c.fillStyle = '#FFFFFF';
-  if (kedip === 1)
+  if (kedip === 1) {
+    c.fillStyle = '#FFFFFF';
     for (const ex of [-4.4, 5.6]) {
       c.beginPath();
-      c.arc(ex, -75.8, 0.7, 0, Math.PI * 2);
+      c.arc(ex, yM - 0.8, 0.6, 0, Math.PI * 2);
       c.fill();
     }
-  // pipi
+  }
   c.fillStyle = R.pipi;
-  for (const px of [-8.5, 8.5]) {
-    c.beginPath();
-    c.arc(px, -69.5, 2.6, 0, Math.PI * 2);
+  for (const px of [-8, 8]) {
+    balok(c, px - 2.2, yM + 3.5, 4.4, 2.4, 1.2);
     c.fill();
   }
-  // mulut: bergerak saat bicara, senyum saat diam
+  // mulut
+  const yMulut = yM + 8.5;
   if (o.bicara) {
-    c.fillStyle = '#9F1239';
+    c.fillStyle = '#111827';
     c.beginPath();
-    c.ellipse(0, -66.5, 3, 0.8 + 2.2 * Math.abs(Math.sin(o.t * 13)), 0, 0, Math.PI * 2);
+    c.moveTo(-4, yMulut - 1);
+    c.lineTo(4, yMulut - 1);
+    c.quadraticCurveTo(4, yMulut + 1 + 3.2 * Math.abs(Math.sin(o.t * 13)), 0, yMulut + 1.4 + 3.2 * Math.abs(Math.sin(o.t * 13)));
+    c.quadraticCurveTo(-4, yMulut + 1 + 3.2 * Math.abs(Math.sin(o.t * 13)), -4, yMulut - 1);
     c.fill();
   } else if (o.pose === 'makan') {
-    // mengunyah + noda cokelat di sudut bibir
-    c.fillStyle = '#9F1239';
-    c.beginPath();
-    c.ellipse(0, -66.5, 2.6 + Math.abs(Math.sin(o.t * 9)) * 0.8, 1.1, 0, 0, Math.PI * 2);
+    c.fillStyle = '#111827';
+    balok(c, -3, yMulut - 0.5, 6 + Math.abs(Math.sin(o.t * 9)), 2, 1);
     c.fill();
     c.fillStyle = '#5B3A1E';
-    c.beginPath();
-    c.arc(3.8, -65.5, 1, 0, Math.PI * 2);
-    c.fill();
+    c.fillRect(4, yMulut, 1.8, 1.8);
   } else if (o.pose === 'bingung') {
-    c.fillStyle = '#9F1239';
-    c.beginPath();
-    c.arc(1.5, -66.5, 1.6, 0, Math.PI * 2);
-    c.fill();
-  } else {
-    c.strokeStyle = '#9F1239';
+    c.strokeStyle = '#111827';
     c.lineWidth = 1.4;
     c.beginPath();
-    c.arc(0, -69, 4, 0.2 * Math.PI, 0.8 * Math.PI);
+    c.moveTo(-3.5, yMulut + 1);
+    c.lineTo(-1, yMulut - 0.5);
+    c.lineTo(1.5, yMulut + 1);
+    c.lineTo(4, yMulut - 0.5);
+    c.stroke();
+  } else {
+    c.strokeStyle = '#111827';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.arc(0, yMulut - 3, 4.2, 0.2 * Math.PI, 0.8 * Math.PI);
     c.stroke();
   }
 
   // lengan depan (kanan)
-  const [hx, hy] = lengan(c, 13, -54, sKanan, R);
+  const [hx, hy] = lengan(c, 15, -56, sKanan, R);
   if (o.pose === 'makan') {
     // batang cokelat berbungkus emas di tangan
     c.save();
@@ -293,9 +346,6 @@ export function gambarMaskot(c: CanvasRenderingContext2D, o: OpsiMaskot) {
     c.rotate(-0.6);
     c.fillStyle = '#5B3A1E';
     c.fillRect(-3, -13, 6.5, 10);
-    c.strokeStyle = '#3B2212';
-    c.lineWidth = 0.6;
-    c.strokeRect(-3, -13, 6.5, 10);
     c.fillStyle = '#D4A93A';
     c.fillRect(-3.4, -4, 7.3, 8);
     c.restore();
@@ -314,7 +364,7 @@ export function gambarMaskot(c: CanvasRenderingContext2D, o: OpsiMaskot) {
     c.lineWidth = 2 * s;
     for (let i = 0; i < 2; i++) {
       const x = o.x + geserMasuk + dx + i * 14 * s * (o.cermin ? -1 : 1);
-      const y = o.y + (lompat - 108 - i * 10 + Math.sin(o.t * 3 + i * 1.5) * 4) * s;
+      const y = o.y + (lompat - 112 - i * 10 + Math.sin(o.t * 3 + i * 1.5) * 4) * s;
       c.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin(o.t * 2 + i));
       c.strokeText('?', x, y);
       c.fillText('?', x, y);
@@ -322,7 +372,7 @@ export function gambarMaskot(c: CanvasRenderingContext2D, o: OpsiMaskot) {
     c.restore();
   }
 
-  return { kepalaX: o.x + geserMasuk + (o.cermin ? -1 : 1) * 0, kepalaY: o.y + (lompat - 80) * s };
+  return { kepalaX: o.x + geserMasuk, kepalaY: o.y + (lompat - 82) * s };
 }
 
 /** Balon kata putih dengan ekor yang menunjuk ke (ekorX, ekorY). */

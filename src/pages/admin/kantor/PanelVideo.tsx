@@ -35,6 +35,10 @@ const NAMA_ADEGAN: Record<string, string> = {
   hitung_mundur: '⏳ Hitung mundur',
   penutup: '🔗 Ajakan pesan',
   drama: '🎭 Drama',
+  chat: '💬 Chat WA',
+  kuis: '❓ Kuis',
+  nota: '🧾 Nota belanja',
+  berita: '📺 Breaking news',
 };
 
 interface Props {
@@ -275,11 +279,11 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                         produkMap.get(a.produk_id)?.nama ?? a.teks
                       ) : a.jenis === 'slide' ? (
                         `Slide ${a.slide_ke}`
-                      ) : a.jenis === 'drama' ? (
+                      ) : a.jenis === 'drama' || a.jenis === 'chat' || a.jenis === 'kuis' ? (
                         <span className="block space-y-0.5">
                           {(a.dialog ?? []).map((d, j) => (
                             <span key={j} className="block">
-                              <b>{d.siapa === 'star' ? 'Kak Star' : 'Teman'}:</b> {d.teks}
+                              <b>{a.jenis === 'kuis' ? (d.siapa === 'star' ? '✅' : '▫️') : a.jenis === 'chat' ? (d.siapa === 'star' ? 'Admin' : 'Pembeli') : d.siapa === 'star' ? 'Kak Star' : 'Teman'}:</b> {a.jenis === 'kuis' && j === 0 ? `${a.teks} → ${d.teks}` : d.teks}
                             </span>
                           ))}
                         </span>

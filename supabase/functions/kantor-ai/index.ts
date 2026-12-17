@@ -969,7 +969,7 @@ function dramaValid(x: unknown) {
 // ---------------------------------------------------------
 const TATA_LETAK = ['sampul', 'produk', 'daftar', 'hitung_mundur', 'ajakan', 'poster'];
 const TEMA_WARNA = ['navy', 'malam', 'emas', 'krem', 'gurun', 'pistachio', 'cokelat', 'ungu', 'merah'];
-const GAYA_POSTER = ['hero', 'promo', 'kolase', 'sorotan', 'majalah', 'klasik'];
+const GAYA_POSTER = ['nota', 'tiket', 'koran', 'wanted', 'chat', 'kartu', 'hero', 'promo', 'kolase', 'sorotan', 'majalah', 'klasik'];
 
 /** Angka acak stabil dari teks (agar pilihan cadangan tetap beragam antar konten). */
 const acakDari = (teks: string) => [...teks].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
@@ -1010,9 +1010,9 @@ const KONSEP_POSTER = [
 function arahanPoster() {
   const [k1, k2] = ambilAcak(KONSEP_POSTER, 2);
   const [tw1, tw2] = ambilAcak(TEMA_WARNA, 2);
-  const [g1, g2] = ambilAcak(GAYA_POSTER.filter((g) => g !== 'klasik'), 2);
+  const [g1, g2] = ambilAcak(GAYA_POSTER.slice(0, 6), 2);
   return `ARAH KREATIF WAJIB (pilih SATU, wujudkan lewat judul, badge, isi & emoji — berpikir liar, jangan seperti iklan biasa): ${k1} — ATAU — ${k2}.
-Saran tampilan segar kali ini: tema_warna ${tw1} atau ${tw2}, gaya ${g1} atau ${g2} (boleh lain jika jelas lebih cocok, tapi JANGAN selalu navy/hero).
+Saran tampilan segar kali ini: tema_warna ${tw1} atau ${tw2}, gaya ${g1} atau ${g2} (gaya format unik; boleh lain jika jelas lebih cocok, tapi JANGAN selalu navy/hero). Judul & isi HARUS cocok dengan gaya yang dipilih (mis. gaya chat → judul berupa pertanyaan pembeli; koran → headline berita; wanted → julukan buronan).
 DILARANG judul/teks basi: "Oleh-Oleh Asli dari UAE", "PO Sekarang", "Jangan Sampai Kehabisan", "Promo Spesial", "Order Sekarang", "Langsung dari Dubai" — buat yang tidak bisa ditebak.`;
 }
 
@@ -1067,7 +1067,8 @@ Tema warna (pilih sesuai suasana produk/momen):
 - cokelat: cokelat pekat + lelehan cokelat & emas (cocok coklat/kurma, kesan premium)
 - ungu: ungu mewah + cahaya bokeh (cocok parfum, oud, bakhoor)
 - merah: merah meriah + konfeti (cocok promo, diskon, urgensi PO hampir tutup)
-Gaya poster (VARIASIKAN — jangan selalu hero; klasik hanya jika produknya banyak): hero (1 produk jagoan foto raksasa + lencana harga berbentuk bintang, judul di kartu kaca), promo (gaya flyer diskon: pita miring, judul KAPITAL tebal, foto produk dikipas, "mulai dari Rp"), kolase (foto-foto polaroid berselotip ditempel acak seperti scrapbook), sorotan (1 produk foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu), klasik (grid 4 produk).
+Gaya poster FORMAT UNIK (utamakan ini — bentuknya benar-benar beda dari iklan biasa): nota (struk kasir Dubai bergerigi: daftar produk + harga + ONGKIR Rp0 + total), tiket (boarding pass DXB → rumahmu, produk = isi bagasi), koran (halaman depan koran "Harian Starjastip": headline raksasa + foto berita + kolom harga), wanted (poster DICARI ala koboi, harga = "tebusan"), chat (tangkapan layar chat WhatsApp tanya-jawab dengan admin: judul = pertanyaan pembeli, isi = jawaban admin), kartu (kartu koleksi berkilau dengan statistik produk).
+Gaya poster biasa (VARIASIKAN — jangan selalu hero; klasik hanya jika produknya banyak): hero (1 produk jagoan foto raksasa + lencana harga berbentuk bintang, judul di kartu kaca), promo (gaya flyer diskon: pita miring, judul KAPITAL tebal, foto produk dikipas, "mulai dari Rp"), kolase (foto-foto polaroid berselotip ditempel acak seperti scrapbook), sorotan (1 produk foto besar + stiker harga, sisanya kecil), majalah (judul besar rata kiri + daftar bernomor seperti menu), klasik (grid 4 produk).
 ${terpakai.size ? `Tampilan yang SUDAH dipakai konten lain di hari yang sama (JANGAN diulang): ${[...terpakai].join(', ')}.\n` : ''}${terbaru.poster.size ? `Tampilan (tema|gaya) konten-konten terakhir — hindari agar feed tidak monoton: ${[...terbaru.poster].join(', ')}.\n` : ''}
 ${arahanPoster()}
 ${teksKupon(kupon)}
@@ -2198,7 +2199,7 @@ Peranmu: PUTRI, Riset Tren. Kamu mencari peluang konten & jualan dari momen kale
 // AI hanya menyusun urutan adegan & teks; website yang menganimasikan dan
 // merekam MP4 (harga, foto & kode referal diambil dari data, bukan dari AI).
 // ---------------------------------------------------------
-const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup', 'drama'];
+const JENIS_ADEGAN = ['pembuka', 'produk', 'slide', 'kupon', 'hitung_mundur', 'penutup', 'drama', 'chat', 'kuis', 'nota', 'berita'];
 const ANIMASI = ['zoom', 'geser', 'pop', 'ketik', 'putar', 'jatuh'];
 const GAYA_VIDEO = ['navy', 'malam', 'gurun', 'emas', 'pistachio', 'ungu', 'merah'];
 const TATA_LETAK_VIDEO = ['', 'kartu', 'penuh', 'polaroid', 'putar3d', 'split'];
@@ -2228,6 +2229,7 @@ function arahanVideo(gayaTerbaru: Set<string>) {
   const [g1, g2] = ambilAcak(segar.length >= 2 ? segar : GAYA_VIDEO, 2);
   const [a1, a2] = ambilAcak(ANIMASI.filter((a) => a !== 'zoom'), 2);
   return `KONSEP WAJIB video ini (pilih SATU, kembangkan dengan liar — urutan adegan, teks layar, ucapan & narasi harus mengikuti konsep itu): ${k1} — ATAU — ${k2}.
+WAJIB pakai minimal 1 adegan format unik: ${ambilAcak(['chat', 'kuis', 'nota', 'berita'], 2).join(' atau ')} (boleh lebih) — jangan hanya pembuka-produk-penutup.
 Saran tampilan segar: gaya ${g1} atau ${g2}${gayaTerbaru.size ? ` (video-video terakhir sudah memakai: ${[...gayaTerbaru].join(', ')} — hindari)` : ''}; tonjolkan animasi ${a1} & ${a2}, jangan semua adegan zoom.
 DILARANG hook/teks basi: "Halo Kak!", "Oleh-oleh asli dari UAE", "Jangan sampai kehabisan", "Yuk order sekarang", "PO dibuka", "Pesan sekarang!" — buat pembuka yang tidak bisa ditebak.`;
 }
@@ -2256,14 +2258,14 @@ async function buatVideo(db: Db, id: string, arahan: string) {
         subteks: str('Teks kecil, maks 70 karakter, boleh kosong'),
         produk_id: { type: 'integer', description: 'Untuk jenis "produk": id produk; selain itu 0' },
         slide_ke: { type: 'integer', description: 'Untuk jenis "slide": nomor slide desain Arka (mulai 1); selain itu 0' },
-        durasi: { type: 'number', description: 'Detik, 1.5 - 4 (drama: 2 detik per baris dialog, maks 10)' },
+        durasi: { type: 'number', description: 'Detik, 1.5 - 4 (drama/chat: ±2 detik per baris, maks 10; kuis 5-6; nota 4-5; berita 3-4)' },
         animasi: { type: 'string', enum: ANIMASI },
         ucapan: str('Hanya untuk adegan pembuka: sapaan maskot Kak Star di balon kata, maks 50 karakter; selain itu kosong'),
         tata_letak: { type: 'string', enum: TATA_LETAK_VIDEO, description: 'Untuk jenis "produk": tata letak adegan; selain itu kosong' },
         narasi: str('Kalimat yang DIUCAPKAN pengisi suara (Kak Star) selama adegan ini: bahasa lisan santai & ceria, kira-kira 2,5 kata per detik durasi, maks 120 karakter. Untuk jenis "drama" kosongkan (dialog yang diucapkan).'),
         dialog: arr(
           obj({ siapa: { type: 'string', enum: ['star', 'teman'] }, teks: str('Maks 60 karakter') }),
-          'Hanya untuk jenis "drama": 3-5 baris percakapan; selain itu []',
+          'drama: 3-5 baris percakapan (star/teman). chat: 3-5 pesan (teman = pembeli, star = admin STARJASTIP). kuis: 2-4 PILIHAN JAWABAN, tepat satu ber-siapa "star" (jawaban benar), sisanya "teman". Selain itu []',
         ),
       }),
       '4-8 adegan, total 12-25 detik',
@@ -2276,6 +2278,10 @@ Jenis adegan yang bisa dianimasikan website:
 - produk: 1 produk (foto, nama & harga otomatis dari data). Isi produk_id.
 - drama: adegan kartun 2 tokoh (Kak Star memegang produk + temannya), kartu produk + harga muncul otomatis. Isi produk_id & dialog. ${dramaSekar.length ? `PAKAI naskah drama dari Sekar ini (boleh dirapikan sedikit): ${JSON.stringify(dramaSekar)}` : `Tulis dialog baru (siapa: star/teman). ${arahanDrama(kupon?.kode).replace(/\n/g, ' ')}`}
 ${slides.length ? `- slide: menampilkan poster/slide desain Arka nomor slide_ke (ada ${slides.length} slide). TIDAK WAJIB — pakai maksimal 1 slide, atau tidak sama sekali jika video sudah kuat tanpa poster.` : '- slide: JANGAN dipakai (belum ada desain).'}
+- chat: layar chat WhatsApp — pesan pembeli & admin muncul satu-satu, lalu kartu produk + harga otomatis. Isi produk_id & dialog (teman = pembeli, star = admin). Pesan harus FAKTA (tanpa ongkir, asli UAE, PO tutup, cara pesan), BUKAN testimoni karangan.
+- kuis: pertanyaan (teks) + 2-4 pilihan (dialog), batas waktu berjalan, jawaban benar menyala hijau, lalu nama produk + harga. Isi produk_id. Jawaban benar harus sesuai data produk.
+- nota: struk kasir keluar dari mesin, berisi produk-produk video + harga + ONGKIR Rp0 + total, ditutup stempel "TANPA ONGKIR". Isi produk_id & teks judul.
+- berita: gaya BREAKING NEWS TV — foto produk sebagai liputan LIVE, headline (teks), ticker berjalan (subteks). Isi produk_id.
 - kupon: kotak kupon kode referal berkedip${kupon ? '' : ' (JANGAN dipakai: konten ini tidak punya kode referal)'}
 - hitung_mundur: angka sisa hari sampai PO ditutup${tutup ? '' : ' (JANGAN dipakai: belum ada batch)'}
 - penutup: ajakan pesan + link (adegan TERAKHIR)
@@ -2308,18 +2314,28 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
         jenis,
         teks: potong(a.teks, 60),
         subteks: potong(a.subteks, 100),
-        produk_id: idValid.has(Number(a.produk_id)) ? Number(a.produk_id) : jenis === 'produk' || jenis === 'drama' ? (terpilih[0]?.id ?? 0) : 0,
+        produk_id: idValid.has(Number(a.produk_id)) ? Number(a.produk_id) : ['produk', 'drama', 'chat', 'kuis', 'nota', 'berita'].includes(jenis) ? (terpilih[0]?.id ?? 0) : 0,
         slide_ke: Math.min(slides.length, Math.max(jenis === 'slide' ? 1 : 0, Math.round(Number(a.slide_ke) || 0))),
-        durasi: jenis === 'drama' ? 0 : Math.min(4, Math.max(1.5, Number(a.durasi) || 2.5)),
+        durasi: jenis === 'drama' ? 0 : Math.min(jenis === 'nota' ? 6 : 4, Math.max(1.5, Number(a.durasi) || 2.5)),
         animasi: ANIMASI.includes(String(a.animasi)) ? String(a.animasi) : 'zoom',
         ucapan: jenis === 'pembuka' ? potong(a.ucapan, 70) : '',
         narasi: jenis === 'drama' ? '' : potong(a.narasi, 160),
         tata_letak: jenis === 'produk' && TATA_LETAK_VIDEO.includes(String(a.tata_letak)) ? String(a.tata_letak) : '',
-        dialog: jenis === 'drama' ? (dramaValid(a.dialog).length >= 2 ? dramaValid(a.dialog) : dramaSekar) : [],
+        dialog: jenis === 'drama' ? (dramaValid(a.dialog).length >= 2 ? dramaValid(a.dialog) : dramaSekar) : jenis === 'chat' || jenis === 'kuis' ? dramaValid(a.dialog) : [],
       };
     })
-    .map((a) => (a.jenis === 'drama' ? { ...a, durasi: Math.min(12, Math.max(4, a.dialog.length * 2.1 + 0.4)) } : a))
-    .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id) && (a.jenis !== 'drama' || a.dialog.length >= 2) && (a.jenis !== 'slide' || slides.length));
+    .map((a) =>
+      a.jenis === 'drama'
+        ? { ...a, durasi: Math.min(12, Math.max(4, a.dialog.length * 2.1 + 0.4)) }
+        : a.jenis === 'chat'
+          ? { ...a, durasi: Math.min(10, Math.max(4, (a.dialog.length + 1) * 1.6 + 0.6)) }
+          : a.jenis === 'kuis'
+            ? { ...a, durasi: 5.5, dialog: a.dialog.slice(0, 4) }
+            : a.jenis === 'nota'
+              ? { ...a, durasi: Math.max(4.5, a.durasi) }
+              : a,
+    )
+    .filter((a) => (a.jenis !== 'kupon' || kupon) && (a.jenis !== 'hitung_mundur' || tutup) && (a.jenis !== 'produk' || a.produk_id) && (a.jenis !== 'drama' || a.dialog.length >= 2) && (a.jenis !== 'chat' || a.dialog.length >= 2) && (a.jenis !== 'kuis' || (a.dialog.length >= 2 && a.dialog.filter((d) => d.siapa === 'star').length === 1)) && (!['chat', 'kuis', 'nota', 'berita'].includes(a.jenis) || a.produk_id) && (a.jenis !== 'slide' || slides.length));
 
   // Pastikan struktur video selalu lengkap: pembuka → ... → (kupon) → penutup.
   if (adegan[0]?.jenis !== 'pembuka')

@@ -674,6 +674,9 @@ function Poster({ gaya, slide, produk, t, kupon, teksLink, domain }: { gaya: Gay
     );
   }
 
+  const baru = PosterUnik({ gaya, slide, produk, t, kotakKupon, teksLink, domain, kupon });
+  if (baru) return baru;
+
   // klasik: grid 2 kolom
   return (
     <>
@@ -706,6 +709,328 @@ function Poster({ gaya, slide, produk, t, kupon, teksLink, domain }: { gaya: Gay
       <TombolLink t={t} teksLink={teksLink} domain={domain} />
     </>
   );
+}
+
+// ---------- poster "format unik" (bukan template iklan biasa) ----------
+const MONO = '"Courier New", ui-monospace, monospace';
+const tglPendek = () => new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+
+/** Garis kode batang dekoratif. */
+function KodeBatang({ lebar = 520, tinggi = 90, warna = '#111' }: { lebar?: number; tinggi?: number; warna?: string }) {
+  const batang = Array.from({ length: 46 }, (_, i) => 2 + ((i * 7) % 5) * 2);
+  return (
+    <div style={{ display: 'flex', gap: 4, height: tinggi, width: lebar, justifyContent: 'center' }}>
+      {batang.map((b, i) => (
+        <span key={i} style={{ width: b, background: i % 3 === 2 ? 'transparent' : warna, display: 'block' }} />
+      ))}
+    </div>
+  );
+}
+
+function PosterUnik({
+  gaya,
+  slide,
+  produk,
+  t,
+  kotakKupon,
+  teksLink,
+  domain,
+  kupon,
+}: {
+  gaya: GayaPoster;
+  slide: SlideDesain;
+  produk: Produk[];
+  t: Tema;
+  kotakKupon: ReactNode;
+  teksLink: string;
+  domain: string;
+  kupon?: KuponStory | null;
+}): ReactNode {
+  const daftar = produk.slice(0, 4);
+  const [utama, ...lain] = daftar;
+
+  if (gaya === 'nota') {
+    // Struk belanja Dubai: kertas putih bergerigi, huruf mesin kasir, total jujur dari data.
+    const total = daftar.reduce((s, p) => s + hitungHargaJual(p.harga_aed), 0);
+    const gerigi = (atas: boolean) => (
+      <div
+        style={{
+          height: 26,
+          width: '100%',
+          background: `linear-gradient(${atas ? '-45deg' : '45deg'}, transparent 13px, #FFFDF7 0) 0 0/26px 26px repeat-x, linear-gradient(${atas ? '45deg' : '-45deg'}, transparent 13px, #FFFDF7 0) 0 0/26px 26px repeat-x`,
+        }}
+      />
+    );
+    const baris = (kiri: string, kanan: string, tebal = false) => (
+      <div style={{ display: 'flex', gap: 12, fontFamily: MONO, fontSize: tebal ? 38 : 30, fontWeight: tebal ? 900 : 700, color: '#1A1A1A', lineHeight: 1.25 }}>
+        <span style={{ flex: 1, textAlign: 'left' }}>{kiri}</span>
+        <span style={{ whiteSpace: 'nowrap' }}>{kanan}</span>
+      </div>
+    );
+    const garis = <p style={{ fontFamily: MONO, fontSize: 26, color: '#555', margin: '10px 0', letterSpacing: 2, overflow: 'hidden', whiteSpace: 'nowrap' }}>{'-'.repeat(60)}</p>;
+    return (
+      <>
+        <h2 style={{ ...judulStyle(t.teks, slide.judul.length > 26 ? 60 : 74), marginBottom: 26 }}>{slide.judul}</h2>
+        <div style={{ width: 820, transform: 'rotate(-1.5deg)', filter: 'drop-shadow(0 30px 40px rgba(0,0,0,0.35))' }}>
+          {gerigi(true)}
+          <div style={{ background: '#FFFDF7', padding: '20px 48px 30px' }}>
+            <p style={{ fontFamily: MONO, fontSize: 44, fontWeight: 900, color: '#111', margin: 0, letterSpacing: 4 }}>★ STARJASTIP ★</p>
+            <p style={{ fontFamily: MONO, fontSize: 24, color: '#444', margin: '6px 0 0' }}>DUBAI, UAE → RUMAHMU · {tglPendek()}</p>
+            {garis}
+            {daftar.map((p) => (
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 18, margin: '10px 0' }}>
+                <div style={{ filter: 'grayscale(0.15)' }}>
+                  <FotoProduk p={p} ukuran={92} radius={10} />
+                </div>
+                <div style={{ flex: 1 }}>{baris(`1x ${p.nama.slice(0, 34)}`, hargaRp(p))}</div>
+              </div>
+            ))}
+            {garis}
+            {baris('ONGKIR INTERNASIONAL', 'Rp0')}
+            {baris('JASTIP', 'sudah termasuk')}
+            {garis}
+            {baris(`TOTAL (${daftar.length} item)`, formatRupiah(total), true)}
+            {kupon && <div style={{ marginTop: 6 }}>{baris(`KODE ${kupon.kode}`, `-${kupon.diskon_persen}%`)}</div>}
+            {garis}
+            <p style={{ fontFamily: MONO, fontSize: 26, color: '#333', margin: '6px 0 14px' }}>PO DITUTUP {PO_TUTUP_TEKS.toUpperCase()}</p>
+            <KodeBatang />
+            <p style={{ fontFamily: MONO, fontSize: 24, color: '#333', margin: '12px 0 0' }}>*** TERIMA KASIH, SAMPAI JUMPA DI BAGASI ***</p>
+          </div>
+          {gerigi(false)}
+        </div>
+        {slide.isi && <p style={{ fontSize: 30, lineHeight: 1.3, color: t.redup, marginTop: 26 }}>{slide.isi}</p>}
+        <TombolLink t={t} teksLink={teksLink} domain={domain} />
+      </>
+    );
+  }
+
+  if (gaya === 'tiket') {
+    // Boarding pass DXB → rumahmu; produk = "bagasi".
+    const label = (l: string, v: string, besar = false) => (
+      <div style={{ textAlign: 'left' }}>
+        <p style={{ fontSize: 20, fontWeight: 700, letterSpacing: 3, color: '#6B7280', margin: 0 }}>{l}</p>
+        <p style={{ fontSize: besar ? 40 : 28, fontWeight: 900, color: '#0E2147', margin: '2px 0 0' }}>{v}</p>
+      </div>
+    );
+    return (
+      <>
+        <h2 style={{ ...judulStyle(t.teks, slide.judul.length > 26 ? 62 : 76), marginBottom: 30 }}>{slide.judul}</h2>
+        <div style={{ width: 900, background: '#FFFFFF', borderRadius: 40, overflow: 'hidden', boxShadow: '0 30px 60px rgba(0,0,0,0.35)', transform: 'rotate(2deg)' }}>
+          <div style={{ background: 'linear-gradient(90deg,#0E2147,#16305C)', padding: '22px 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ ...judulStyle('#F1D27A', 40) }}>★ STARJASTIP AIR</span>
+            <span style={{ fontSize: 26, fontWeight: 800, color: '#FFFFFF', letterSpacing: 4 }}>BOARDING PASS</span>
+          </div>
+          <div style={{ padding: '30px 40px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ textAlign: 'left' }}>
+              <p style={{ fontSize: 110, fontWeight: 900, color: '#0E2147', margin: 0, lineHeight: 1 }}>DXB</p>
+              <p style={{ fontSize: 24, fontWeight: 700, color: '#6B7280', margin: 0 }}>Dubai, UAE</p>
+            </div>
+            <span style={{ fontSize: 80 }}>✈️</span>
+            <div style={{ textAlign: 'right' }}>
+              <p style={{ fontSize: 110, fontWeight: 900, color: '#C9A227', margin: 0, lineHeight: 1 }}>RMH</p>
+              <p style={{ fontSize: 24, fontWeight: 700, color: '#6B7280', margin: 0 }}>Rumahmu</p>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, padding: '0 40px 24px' }}>
+            {label('PENUMPANG', 'KAMU')}
+            {label('GATE TUTUP', PO_TUTUP_TEKS)}
+            {label('ONGKIR', 'Rp0')}
+          </div>
+          <div style={{ borderTop: '5px dashed #D1D5DB', margin: '0 30px', position: 'relative' }} />
+          <div style={{ padding: '22px 40px 30px' }}>
+            <p style={{ fontSize: 22, fontWeight: 800, letterSpacing: 4, color: '#6B7280', margin: '0 0 12px', textAlign: 'left' }}>ISI BAGASI</p>
+            {daftar.map((p) => (
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '8px 0', borderBottom: '2px solid #F3F4F6' }}>
+                <FotoProduk p={p} ukuran={86} radius={18} />
+                <p style={{ flex: 1, fontSize: 28, fontWeight: 700, color: '#111827', margin: 0, textAlign: 'left', lineHeight: 1.2 }}>{p.nama}</p>
+                <p style={{ fontSize: 32, fontWeight: 900, color: '#00732F', margin: 0, whiteSpace: 'nowrap' }}>{hargaRp(p)}</p>
+              </div>
+            ))}
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 22 }}>
+              <KodeBatang lebar={700} tinggi={70} warna="#0E2147" />
+            </div>
+          </div>
+        </div>
+        {kotakKupon}
+        <TombolLink t={t} teksLink={teksLink} domain={domain} />
+      </>
+    );
+  }
+
+  if (gaya === 'koran') {
+    // Halaman depan koran: kertas krem, headline raksasa, foto berita + kolom harga.
+    const tinta = '#141414';
+    return (
+      <div style={{ width: 920, background: '#F3EEE2', padding: '34px 40px 30px', boxShadow: '0 30px 60px rgba(0,0,0,0.35)', transform: 'rotate(-1deg)', textAlign: 'left' }}>
+        <div style={{ borderBottom: `6px double ${tinta}`, paddingBottom: 10, textAlign: 'center' }}>
+          <p style={{ fontFamily: '"Playfair Display", serif', fontSize: 76, fontWeight: 900, color: tinta, margin: 0, letterSpacing: 2 }}>Harian Starjastip</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 20, fontWeight: 700, color: '#444', marginTop: 4 }}>
+            <span>EDISI PO · {tglPendek()}</span>
+            <span>DUBAI — INDONESIA</span>
+            <span>HARGA: GRATIS DIBACA</span>
+          </div>
+        </div>
+        <p style={{ fontSize: 26, fontWeight: 900, color: '#B91C1C', letterSpacing: 6, margin: '18px 0 4px' }}>{(slide.badge || 'BERITA UTAMA').toUpperCase()}</p>
+        <h2 style={{ fontFamily: '"Playfair Display", serif', fontWeight: 900, fontSize: slide.judul.length > 28 ? 70 : 88, lineHeight: 1.02, color: tinta, margin: 0, textTransform: 'uppercase' }}>{slide.judul}</h2>
+        <div style={{ display: 'flex', gap: 26, marginTop: 22 }}>
+          <div style={{ flex: 1.25 }}>
+            {utama && (
+              <>
+                <div style={{ border: `3px solid ${tinta}`, filter: 'sepia(0.15) contrast(1.05)' }}>
+                  <FotoProduk p={utama} ukuran={470} radius={0} />
+                </div>
+                <p style={{ fontSize: 22, fontStyle: 'italic', color: '#444', margin: '8px 0 0' }}>Foto: {utama.nama} — tiba lewat bagasi, tanpa ongkir.</p>
+              </>
+            )}
+          </div>
+          <div style={{ flex: 1, borderLeft: `2px solid ${tinta}`, paddingLeft: 22 }}>
+            {slide.isi && <p style={{ fontFamily: '"Playfair Display", serif', fontSize: 28, lineHeight: 1.35, color: tinta, margin: '0 0 14px' }}>{slide.isi}</p>}
+            <p style={{ fontSize: 22, fontWeight: 900, letterSpacing: 3, color: tinta, margin: '0 0 6px', borderBottom: `2px solid ${tinta}` }}>KURS HARGA HARI INI</p>
+            {daftar.map((p) => (
+              <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 22, fontWeight: 700, color: tinta, padding: '6px 0', borderBottom: '1px dotted #777' }}>
+                <span style={{ lineHeight: 1.15 }}>{p.nama.slice(0, 30)}</span>
+                <span style={{ fontWeight: 900, whiteSpace: 'nowrap' }}>{hargaRp(p)}</span>
+              </div>
+            ))}
+            <p style={{ fontSize: 22, fontWeight: 800, color: '#B91C1C', margin: '12px 0 0' }}>PO ditutup {PO_TUTUP_TEKS}.</p>
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          {kotakKupon}
+          <div style={{ marginTop: 18, border: `4px solid ${tinta}`, padding: '12px 36px', fontSize: 32, fontWeight: 900, color: tinta }}>🔗 {teksLink || 'BACA SELENGKAPNYA'} · {domain}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (gaya === 'wanted') {
+    // Poster "DICARI" ala koboi: kertas usang, foto berbingkai, "hadiah" = harga.
+    const tinta = '#3B2412';
+    return (
+      <div style={{ width: 880, background: 'radial-gradient(circle at 50% 40%,#F6E7C1 0%,#E8D09A 70%,#D1B074 100%)', padding: '40px 50px 36px', boxShadow: '0 30px 60px rgba(0,0,0,0.4)', border: `6px solid ${tinta}`, transform: 'rotate(1.5deg)' }}>
+        <p style={{ fontFamily: '"Playfair Display", serif', fontSize: 150, fontWeight: 900, color: tinta, margin: 0, lineHeight: 0.95, letterSpacing: 8 }}>DICARI</p>
+        <p style={{ fontSize: 30, fontWeight: 900, color: tinta, letterSpacing: 10, margin: '6px 0 18px' }}>{(slide.badge || 'PALING DICARI SE-INDONESIA').toUpperCase()}</p>
+        {utama && (
+          <div style={{ display: 'inline-block', border: `10px solid ${tinta}`, background: '#FFF', filter: 'sepia(0.35)' }}>
+            <FotoProduk p={utama} ukuran={520} radius={0} />
+          </div>
+        )}
+        <h2 style={{ fontFamily: '"Playfair Display", serif', fontWeight: 900, fontSize: slide.judul.length > 26 ? 54 : 66, lineHeight: 1.08, color: tinta, margin: '20px 0 0' }}>{slide.judul}</h2>
+        {utama && <p style={{ fontSize: 28, fontWeight: 700, color: tinta, margin: '8px 0 0' }}>a.k.a. {utama.nama}</p>}
+        {utama && (
+          <div style={{ marginTop: 18, borderTop: `4px solid ${tinta}`, borderBottom: `4px solid ${tinta}`, padding: '10px 0' }}>
+            <p style={{ fontSize: 30, fontWeight: 900, letterSpacing: 8, color: tinta, margin: 0 }}>TEBUSAN</p>
+            <p style={{ fontFamily: '"Playfair Display", serif', fontSize: 92, fontWeight: 900, color: '#7F1D1D', margin: 0, lineHeight: 1.05 }}>{hargaRp(utama)}</p>
+          </div>
+        )}
+        {lain.length > 0 && (
+          <div style={{ marginTop: 16, display: 'flex', gap: 14, justifyContent: 'center', alignItems: 'center' }}>
+            <span style={{ fontSize: 24, fontWeight: 800, color: tinta }}>Komplotannya:</span>
+            {lain.slice(0, 3).map((p) => (
+              <div key={p.id} style={{ border: `4px solid ${tinta}`, filter: 'sepia(0.35)' }}>
+                <FotoProduk p={p} ukuran={96} radius={0} />
+              </div>
+            ))}
+          </div>
+        )}
+        <p style={{ fontSize: 26, fontWeight: 800, color: tinta, margin: '16px 0 0' }}>Terakhir terlihat di bagasi dari UAE · tanpa ongkir · PO s/d {PO_TUTUP_TEKS}</p>
+        {kotakKupon}
+        <div style={{ marginTop: 18, background: tinta, color: '#F6E7C1', padding: '14px 36px', fontSize: 32, fontWeight: 900, display: 'inline-block' }}>🔗 {teksLink || 'LAPOR & TANGKAP DI SINI'}</div>
+        <p style={{ fontSize: 24, fontWeight: 700, color: tinta, margin: '10px 0 0' }}>{domain}</p>
+      </div>
+    );
+  }
+
+  if (gaya === 'chat') {
+    // Tangkapan layar chat WhatsApp: tanya-jawab dengan admin (bukan testimoni palsu).
+    const bubble = (isi: ReactNode, kanan: boolean, jam: string) => (
+      <div style={{ display: 'flex', justifyContent: kanan ? 'flex-end' : 'flex-start', margin: '10px 0' }}>
+        <div style={{ maxWidth: 640, background: kanan ? '#D9FDD3' : '#FFFFFF', borderRadius: kanan ? '28px 6px 28px 28px' : '6px 28px 28px 28px', padding: '16px 22px 10px', boxShadow: '0 2px 2px rgba(0,0,0,0.12)', textAlign: 'left' }}>
+          <div style={{ fontSize: 32, color: '#111B21', lineHeight: 1.3 }}>{isi}</div>
+          <p style={{ fontSize: 20, color: '#667781', margin: '4px 0 0', textAlign: 'right' }}>{jam}{kanan ? ' ✓✓' : ''}</p>
+        </div>
+      </div>
+    );
+    return (
+      <div style={{ width: 860, borderRadius: 60, overflow: 'hidden', border: '14px solid #111', boxShadow: '0 30px 60px rgba(0,0,0,0.4)' }}>
+        <div style={{ background: '#075E54', padding: '22px 30px', display: 'flex', alignItems: 'center', gap: 18 }}>
+          <div style={{ width: 70, height: 70, borderRadius: '50%', background: '#F1D27A', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 40 }}>★</div>
+          <div style={{ textAlign: 'left' }}>
+            <p style={{ fontSize: 32, fontWeight: 800, color: '#FFF', margin: 0 }}>STARJASTIP</p>
+            <p style={{ fontSize: 22, color: 'rgba(255,255,255,0.8)', margin: 0 }}>online · balas cepat</p>
+          </div>
+        </div>
+        <div style={{ background: '#EFE7DD', padding: '20px 24px 26px' }}>
+          {bubble(slide.judul, false, '20.01')}
+          {bubble(<>{slide.isi || 'Ada kok Kak! Dibawa langsung dari UAE, tanpa ongkir internasional ✈️'}</>, true, '20.02')}
+          {daftar.slice(0, 3).map((p) =>
+            bubble(
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                <FotoProduk p={p} ukuran={120} radius={16} />
+                <div>
+                  <p style={{ fontSize: 26, fontWeight: 700, margin: 0, lineHeight: 1.2 }}>{p.nama}</p>
+                  <p style={{ fontSize: 32, fontWeight: 900, color: '#00732F', margin: '4px 0 0' }}>{hargaRp(p)}</p>
+                </div>
+              </div>,
+              true,
+              '20.02',
+            ),
+          )}
+          {bubble(<>PO ditutup {PO_TUTUP_TEKS} ya Kak{kupon ? <>. Pakai kode <b>{kupon.kode}</b> hemat {kupon.diskon_persen}% 🎟️</> : ' 🙏'}</>, true, '20.03')}
+          <div style={{ marginTop: 14, background: '#FFF', borderRadius: 999, padding: '16px 26px', fontSize: 28, color: '#667781', textAlign: 'left' }}>🔗 {teksLink || 'Pesan di link'} · {domain}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (gaya === 'kartu') {
+    // Kartu koleksi (trading card) berkilau: produk jagoan dengan "statistik" jujur.
+    const stat = (l: string, v: string) => (
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 28, fontWeight: 800, color: '#1F2937', padding: '8px 0', borderBottom: '2px solid rgba(0,0,0,0.08)' }}>
+        <span>{l}</span>
+        <span>{v}</span>
+      </div>
+    );
+    return (
+      <>
+        <h2 style={{ ...judulStyle(t.teks, slide.judul.length > 26 ? 60 : 74), marginBottom: 26 }}>{slide.judul}</h2>
+        {utama && (
+          <div style={{ width: 700, padding: 18, borderRadius: 44, background: 'linear-gradient(135deg,#F1D27A,#FFF6D6 25%,#B9E3FF 45%,#F7C6FF 60%,#F1D27A 80%,#A9831F)', boxShadow: '0 40px 70px rgba(0,0,0,0.45)', transform: 'rotate(-3deg)' }}>
+            <div style={{ background: '#FFFDF5', borderRadius: 30, padding: '20px 26px 24px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 24, fontWeight: 900, letterSpacing: 3, color: '#A9831F' }}>{(slide.badge || 'EDISI UAE').toUpperCase()}</span>
+                <span style={{ fontSize: 30 }}>★★★★★</span>
+              </div>
+              <p style={{ fontFamily: '"Playfair Display", serif', fontSize: 40, fontWeight: 900, color: '#0E2147', margin: '8px 0 12px', lineHeight: 1.1, textAlign: 'left' }}>{utama.nama}</p>
+              <div style={{ borderRadius: 22, overflow: 'hidden', border: '6px solid #0E2147' }}>
+                <FotoProduk p={utama} ukuran={628} radius={0} />
+              </div>
+              <div style={{ marginTop: 14 }}>
+                {stat('🌍 Asal', 'UAE 🇦🇪')}
+                {stat('✈️ Ongkir', 'Rp0')}
+                {stat('⏳ Edisi', `PO s/d ${PO_TUTUP_TEKS}`)}
+                {stat('💰 Harga', hargaRp(utama))}
+              </div>
+            </div>
+          </div>
+        )}
+        {lain.length > 0 && (
+          <div style={{ marginTop: 30, display: 'flex', gap: 16, alignItems: 'center' }}>
+            <span style={{ fontSize: 28, fontWeight: 800, color: t.redup }}>Koleksi lain:</span>
+            {lain.slice(0, 3).map((p) => (
+              <div key={p.id} style={{ padding: 6, borderRadius: 18, background: 'linear-gradient(135deg,#F1D27A,#B9E3FF,#F7C6FF)', transform: 'rotate(4deg)' }}>
+                <FotoProduk p={p} ukuran={100} radius={12} />
+              </div>
+            ))}
+          </div>
+        )}
+        {kotakKupon}
+        <TombolLink t={t} teksLink={teksLink} domain={domain} />
+      </>
+    );
+  }
+
+  return null;
 }
 
 interface Props {
@@ -801,7 +1126,8 @@ const StorySlide = forwardRef<HTMLDivElement, Props>(function StorySlide({ slide
     case 'poster':
       // Satu poster berisi semua info penting. Teks AI hanya judul & isi; sisanya dari data website.
       isi = <Poster gaya={slide.gaya ?? 'klasik'} slide={slide} produk={produk} t={t} kupon={kupon} teksLink={teksLink} domain={domain} />;
-      posMaskot = { pose: 'lambai', tinggi: 230, kiri: 10, bawah: 285 };
+      // Poster format unik (nota, tiket, koran, dst.) sudah penuh — tanpa maskot agar tidak menutupi.
+      posMaskot = ['nota', 'tiket', 'koran', 'wanted', 'chat', 'kartu'].includes(slide.gaya ?? '') ? null : { pose: 'lambai', tinggi: 230, kiri: 10, bawah: 285 };
       break;
     default: // sampul
       isi = (

@@ -10,7 +10,7 @@ import PanelVideo from './PanelVideo';
 const SKALA = 0.25; // pratinjau 270×480
 
 const URUTAN_TEMA: TemaWarna[] = ['navy', 'gurun', 'emas', 'malam', 'pistachio', 'krem', 'cokelat', 'ungu', 'merah'];
-const URUTAN_GAYA: GayaPoster[] = ['hero', 'promo', 'kolase', 'sorotan', 'majalah', 'klasik'];
+const URUTAN_GAYA: GayaPoster[] = ['nota', 'hero', 'tiket', 'promo', 'koran', 'kolase', 'wanted', 'sorotan', 'chat', 'majalah', 'kartu', 'klasik'];
 
 export const tglTayang = (t: string) =>
   new Date(`${t}T12:00:00+07:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });

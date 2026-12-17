@@ -142,7 +142,7 @@ export interface RingkasanPesanan {
 export type TataLetakSlide = 'sampul' | 'produk' | 'daftar' | 'hitung_mundur' | 'ajakan' | 'poster';
 export type TemaWarna = 'navy' | 'malam' | 'emas' | 'krem' | 'gurun' | 'pistachio' | 'cokelat' | 'ungu' | 'merah';
 /** Gaya tata letak poster 1 slide. */
-export type GayaPoster = 'klasik' | 'sorotan' | 'majalah' | 'hero' | 'promo' | 'kolase';
+export type GayaPoster = 'klasik' | 'sorotan' | 'majalah' | 'hero' | 'promo' | 'kolase' | 'nota' | 'tiket' | 'koran' | 'wanted' | 'chat' | 'kartu';
 /** Gaya warna video promosi (Raka). */
 export type GayaVideo = 'navy' | 'malam' | 'gurun' | 'emas' | 'pistachio' | 'ungu' | 'merah';
 
@@ -169,7 +169,7 @@ export interface KuponStory {
 
 /** Satu adegan video promosi (skenario dari Raka). */
 export interface AdeganVideo {
-  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup' | 'drama';
+  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup' | 'drama' | 'chat' | 'kuis' | 'nota' | 'berita';
   teks: string;
   subteks: string;
   produk_id: number;
