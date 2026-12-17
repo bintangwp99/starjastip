@@ -10,7 +10,7 @@
 //   WA_TOKEN            : access token permanen (System User) dari Meta
 //   WA_PHONE_NUMBER_ID  : Phone number ID nomor WhatsApp Bisnis di Meta
 //   WA_WEBHOOK_SECRET   : teks rahasia acak, sama dengan di Vault database
-//   SITE_URL            : alamat website, mis. https://starjastip.xxx.workers.dev
+//   SITE_URL            : alamat website, mis. https://starjastip.my.id
 // Opsional:
 //   WA_TEMPLATE_PESANAN (default "pesanan_baru")
 //   WA_TEMPLATE_BAYAR   (default "pembayaran_diterima")

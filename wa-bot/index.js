@@ -39,7 +39,7 @@ const JEDA_MS = Math.max(3, Number(process.env.JEDA_DETIK || 5)) * 1000;
 const MAKS_PER_JAM = Math.max(1, Number(process.env.MAKS_PER_JAM || 40));
 // Notifikasi pesanan baru: dikirim ke nomor ini (pisahkan koma). Kosong = ke chat "diri sendiri" nomor toko.
 const NOTIF_KE = (process.env.NOTIF_KE || '').split(',').map((n) => n.replace(/\D/g, '')).filter(Boolean);
-const SITUS = (process.env.SITUS || 'https://starjastip.bintangwahyu9.workers.dev').replace(/\/$/, '');
+const SITUS = (process.env.SITUS || 'https://starjastip.my.id').replace(/\/$/, '');
 // Mode balas otomatis: tunggu pembeli selesai mengetik (beberapa pesan beruntun) sebelum Nadia membalas.
 const TUNDA_OTOMATIS_MS = Math.max(3, Number(process.env.TUNDA_OTOMATIS_DETIK || 8)) * 1000;
 

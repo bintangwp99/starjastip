@@ -2397,7 +2397,7 @@ Deno.serve(async (req) => {
     try {
       return json(200, {
         ok: true,
-        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? Deno.env.get('SITE_URL') ?? 'https://starjastip.bintangwahyu9.workers.dev')),
+        ...(await balasOtomatis(db, b.percakapan_id, Deno.env.get('SITUS_TOKO') ?? Deno.env.get('SITE_URL') ?? 'https://starjastip.my.id')),
       });
     } catch (e) {
       console.error(e);
@@ -2463,7 +2463,7 @@ Deno.serve(async (req) => {
       if (!m?.media_path || m.arah !== 'masuk') return json(400, { error: 'Pesan ini bukan gambar dari pembeli' });
       const { data: pcb } = await db.from('percakapan_wa').select('id,no_wa').eq('id', m.percakapan_id).maybeSingle();
       if (!pcb) return json(404, { error: 'Percakapan tidak ditemukan' });
-      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.bintangwahyu9.workers.dev';
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.my.id';
       const b = await cekBuktiBayar(db, pcb as { id: string; no_wa: string }, m as { wa_message_id: string | null; media_path: string; media_mime: string | null });
       if (!b) return json(200, { ok: true, bukti: 'tanpa_tagihan', alasan: 'Tidak ada pesanan menunggu pembayaran untuk pembeli ini (dan tidak ada kode STJ- di chat)' });
       if (b.jenis === 'bukan_bukti') return json(200, { ok: true, bukti: 'bukan_bukti', alasan: 'Menurut AI, gambar ini bukan bukti pembayaran' });
@@ -2474,7 +2474,7 @@ Deno.serve(async (req) => {
       const pesan = potong(body.pesan, 2000);
       if (pesan.length < 2) return json(400, { error: 'Tempel pesan pembeli terlebih dahulu' });
       const kode = potong(body.kode_pesanan, 20).toUpperCase();
-      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.bintangwahyu9.workers.dev';
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.my.id';
       return json(200, { ok: true, balasan: await balasChat(db, pesan, /^STJ-\d{6}-[A-Z0-9]{4}$/.test(kode) ? kode : '', situs) });
     }
     if (body.aksi === 'laporan') {
@@ -2484,7 +2484,7 @@ Deno.serve(async (req) => {
     }
     if (body.aksi === 'wa_draf') {
       if (typeof body.percakapan_id !== 'string') return json(400, { error: 'percakapan_id wajib' });
-      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.bintangwahyu9.workers.dev';
+      const situs = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(String(body.situs)) ? String(body.situs) : 'https://starjastip.my.id';
       return json(200, { ok: true, percakapan: await drafWa(db, body.percakapan_id, situs) });
     }
     if (body.aksi === 'wa_kirim') {
