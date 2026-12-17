@@ -11,9 +11,12 @@ select v.kategori, v.nama, v.deskripsi, v.harga_aed, v.berat_kg, v.stok, v.label
 from (values
   ('Makanan', 'Socacao Pistachio Kunafa Spread 220 g',
    'Selai krim pistachio dengan kunafa renyah, rasa khas Dubai chocolate. Buatan UAE. Enak dioles di roti, untuk isian kue, atau dimakan langsung.',
-   33.00, 0.40, 99, 'BARU', null::text)
+   33.00, 0.40, 99, 'BARU', null::text),
+  ('Makanan', 'Le Damas Crunchy Pistachio Butter with Kunafa 250 g',
+   'Selai krim pistachio premium isi kunafa renyah dari Le Damas (sejak 1957), dalam toples kaca + kotak hadiah. Halal. Oles di roti atau jadi isian dessert ala Dubai chocolate.',
+   99.99, 0.50, 99, 'BARU', null::text)
 ) as v(kategori, nama, deskripsi, harga_aed, berat_kg, stok, label, gambar_url)
 where not exists (select 1 from public.produk p where p.nama = v.nama);
 
 -- Cek hasil
-select id, nama, harga_aed, stok, aktif from public.produk where nama like 'Socacao%';
+select id, nama, harga_aed, stok, aktif from public.produk where nama like 'Socacao%' or nama like 'Le Damas%';
