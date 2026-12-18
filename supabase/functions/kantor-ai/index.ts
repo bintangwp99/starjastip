@@ -362,6 +362,8 @@ interface ModelFm {
   id: string;
   gambar: boolean;
   json: boolean;
+  /** Model paket gratis (memakai "free tokens", bukan token paket). */
+  gratis?: boolean;
 }
 const FM_BAWAAN: ModelFm[] = [
   { id: 'claude-haiku-5.5', gambar: true, json: true },
@@ -387,7 +389,14 @@ async function modelFreemodel(): Promise<ModelFm[]> {
         .map((m) => {
           const cap = m.capabilities;
           const punya = (x: string) => (Array.isArray(cap) ? cap.includes(x) : !!cap?.[x]);
-          return { id: String(m.id), gambar: punya('vision'), json: punya('json_mode') };
+          const id = String(m.id);
+          const tingkat = JSON.stringify([m.tier, m.plan, m.plans, m.free, m.is_free, m.pricing_tier]);
+          return {
+            id,
+            gambar: punya('vision'),
+            json: punya('json_mode'),
+            gratis: FM_BAWAAN.some((b) => b.id === id) || m.free === true || m.is_free === true || /"free"/i.test(tingkat),
+          };
         })
         .filter((m) => m.id && !/embed|tts|whisper|image-gen|audio/i.test(m.id));
       // model paket gratis yang sudah dikenal didahulukan (urutan FM_BAWAAN)
@@ -400,7 +409,7 @@ async function modelFreemodel(): Promise<ModelFm[]> {
   } catch {
     /* pakai cadangan */
   }
-  if (!daftar.length) daftar = FM_BAWAAN;
+  if (!daftar.length) daftar = FM_BAWAAN.map((m) => ({ ...m, gratis: true }));
   // FREEMODEL_MODEL boleh berisi beberapa model dipisah koma, urut sesuai prioritas.
   // Model yang tidak ada di daftar dianggap teks saja (tidak dipakai untuk membaca gambar).
   const pilihan = (Deno.env.get('FREEMODEL_MODEL') ?? '')
@@ -408,13 +417,17 @@ async function modelFreemodel(): Promise<ModelFm[]> {
     .map((x) => x.trim())
     .filter(Boolean);
   if (pilihan.length) {
-    const depan = pilihan.map((id) => daftar.find((m) => m.id === id) ?? { id, gambar: false, json: true });
+    const depan = pilihan.map((id) => daftar.find((m) => m.id === id) ?? { id, gambar: false, json: true, gratis: false });
     daftar = [...depan, ...daftar.filter((m) => !pilihan.includes(m.id))];
   }
-  daftar = daftar.slice(0, Math.max(8, pilihan.length));
+  // Sertakan cukup banyak model paket (berbayar) agar tetap ada cadangan saat token gratis habis.
+  daftar = daftar.slice(0, Math.max(14, pilihan.length));
   cacheFm = { waktu: Date.now(), daftar };
   return daftar;
 }
+
+/** Penanda: token GRATIS FreeModel habis → lewati model gratis saja, model paket tetap dipakai. */
+const KUNCI_FM_GRATIS = '__freemodel_token_gratis__';
 
 /** Kunci status untuk mengistirahatkan SATU penyedia sekaligus (mis. kuota token FreeModel habis). */
 const kunciIstirahatPenyedia = (p: Penyedia) => `__penyedia__:${p}`;
@@ -433,6 +446,7 @@ interface Kandidat {
   json: boolean;
   nama: string;
   gambar: boolean; // bisa membaca gambar
+  gratisFm?: boolean; // model paket gratis FreeModel
 }
 
 /**
@@ -463,7 +477,8 @@ async function daftarKandidat(): Promise<Kandidat[]> {
       nama: katalog.find((m) => m.id === model)?.nama ?? model,
       gambar: !!katalog.find((m) => m.id === model)?.gambar,
     });
-  for (const m of fm) tambah({ id: `freemodel:${m.id}`, model: m.id, penyedia: 'freemodel', berbayar: false, json: m.json, nama: `FreeModel · ${m.id}`, gambar: m.gambar });
+  for (const m of fm)
+    tambah({ id: `freemodel:${m.id}`, model: m.id, penyedia: 'freemodel', berbayar: false, json: m.json, nama: `FreeModel · ${m.id}`, gambar: m.gambar, gratisFm: !!m.gratis });
   if (adaOr && utama) or(utama, !katalog.some((m) => m.id === utama) && utama !== MODEL_ROUTER);
   for (const m of gemini) tambah({ id: `gemini:${m}`, model: m, penyedia: 'gemini', berbayar: false, json: true, nama: `Gemini · ${m}`, gambar: true });
   for (const m of groq) tambah({ id: `groq:${m}`, model: m, penyedia: 'groq', berbayar: false, json: true, nama: `Groq · ${m}`, gambar: /llama-4|vision/.test(m) });
@@ -477,11 +492,15 @@ async function daftarKandidat(): Promise<Kandidat[]> {
 
 type HasilCoba =
   | { ok: true; hasil: unknown; dipakai: string }
-  | { ok: false; pesan: string; istirahatMenit: number; kuotaAkun?: boolean; fatal?: boolean; seluruhPenyedia?: boolean };
+  | { ok: false; pesan: string; istirahatMenit: number; kuotaAkun?: boolean; fatal?: boolean; seluruhPenyedia?: boolean; gratisFmHabis?: boolean };
 
 /** Error khas FreeModel ({error:{code}}) → istirahat model / seluruh penyedia. null = pakai penanganan umum. */
-function errorFreemodel(res: Response, kode: string, pesan: string): HasilCoba | null {
+function errorFreemodel(res: Response, kode: string, pesan: string, modelGratis = false): HasilCoba | null {
   const semua = (menit: number, p: string): HasilCoba => ({ ok: false, pesan: p, istirahatMenit: menit, seluruhPenyedia: true });
+  // Token GRATIS habis/dijeda ≠ token paket habis: hanya model gratis yang diistirahatkan.
+  const soalGratis = modelGratis || /free/i.test(`${kode} ${pesan}`);
+  if (soalGratis && (res.status === 402 || (res.status === 503 && kode === 'free_tokens_paused')))
+    return { ok: false, pesan: `token gratis FreeModel habis/dijeda (${kode || res.status}) — pindah ke model paket`, istirahatMenit: res.status === 402 ? 6 * 60 : menitRetryAfter(res, 5), gratisFmHabis: true };
   const satu = (menit: number, p: string): HasilCoba => ({ ok: false, pesan: p, istirahatMenit: menit });
   if (res.status === 401) return semua(24 * 60, 'FREEMODEL_API_KEY tidak valid (401) — cek Secret di Supabase');
   if (kode === 'telegram_verification_required')
@@ -559,7 +578,7 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
           pakaiFormat = false; // format JSON ditolak → andalkan prompt saja
           continue;
         }
-        const r = errorFreemodel(res, String(errAsli?.code ?? ''), pesan);
+        const r = errorFreemodel(res, String(errAsli?.code ?? ''), pesan, !!k.gratisFm);
         if (r) return r;
       }
       if (res.status === 401 || res.status === 403) {
@@ -636,6 +655,7 @@ async function tanyaAi<T>(
     if (Date.now() - mulai > BATAS_WAKTU_MS || dicoba >= BATAS_PERCOBAAN) break;
     if (sedangIstirahat(status.get(k.id))) continue;
     if (sedangIstirahat(status.get(kunciIstirahatPenyedia(k.penyedia)))) continue;
+    if (k.gratisFm && sedangIstirahat(status.get(KUNCI_FM_GRATIS))) continue;
     if (gambar && !k.gambar) continue;
     // kuota gratis OpenRouter habis → lewati model gratis OpenRouter (Gemini/Groq & model berbayar tetap dicoba)
     if (k.penyedia === 'openrouter' && !k.berbayar && kuotaHabis) continue;
@@ -652,6 +672,11 @@ async function tanyaAi<T>(
     if (r.kuotaAkun) {
       kuotaHabis = true;
       await catatModel(KUNCI_AKUN, false, menitSampaiReset(), r.pesan);
+      continue;
+    }
+    if (r.gratisFmHabis) {
+      await catatModel(KUNCI_FM_GRATIS, false, r.istirahatMenit, r.pesan);
+      status.set(KUNCI_FM_GRATIS, { model: KUNCI_FM_GRATIS, istirahat_sampai: new Date(Date.now() + r.istirahatMenit * 60_000).toISOString(), alasan: r.pesan, sukses: 0, gagal: 0, terakhir_dipakai: null });
       continue;
     }
     if (r.seluruhPenyedia) {
