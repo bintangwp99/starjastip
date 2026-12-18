@@ -2512,31 +2512,38 @@ async function buatCerita(db: Db, t: Tugas, arahan: string) {
   if (!terpilih.length) throw new Error('Pilih minimal 1 produk di konten ini dulu');
   const [p1, p2] = ambilAcak(PREMIS_CERITA, 2);
   const schema = obj({
-    konsep: str('Judul/ide cerita 1 kalimat'),
+    konsep: str('Judul lagu orisinal + ide ceritanya, 1 kalimat, mis. "Lagu \'Titipan Nyasar\' — Mira dapat oleh-oleh salah"'),
     tokoh: str(
       'Deskripsi visual SEMUA tokoh dalam BAHASA INGGRIS, sangat spesifik & konsisten (gender, usia, hijab/rambut, warna & model baju, aksesori), mis. "Mira: Indonesian woman, 25, beige hijab, cream oversized blazer, round face; Dina: ..." — maks 3 tokoh, fiktif',
     ),
     adegan: arr(
       obj({
-        teks: str('Satu kalimat cerita yang tampil di layar & dinyanyikan/dibacakan, bahasa lisan santai, maks 90 karakter'),
+        teks: str('SATU BARIS LIRIK lagu (tampil di layar & dinyanyikan), berima dengan baris sebelah, 6-12 kata, maks 90 karakter'),
         sorot: arr(str('kata'), '1-2 kata PENTING dari teks (persis sama tulisannya) yang diwarnai kuning'),
         prompt_gambar: str(
           'Deskripsi adegan dalam BAHASA INGGRIS untuk AI gambar: siapa (pakai nama tokoh), ekspresi, pose, lokasi, properti, sudut kamera. Tanpa tulisan/logo/kemasan bermerek.',
         ),
         durasi: { type: 'number', description: 'Detik, 2.5-4.5' },
       }),
-      '4-6 adegan cerita',
+      '5-7 baris lirik (1 baris = 1 adegan bergambar)',
     ),
-    narasi_produk: str('Kalimat saat produk asli ditampilkan (tanpa angka harga), maks 90 karakter'),
-    ajakan: str('Kalimat penutup ajakan, mis. "Ketik MAU ke WA Star Jastip ya!", maks 70 karakter'),
+    narasi_produk: str('Baris lirik REFF saat produk asli ditampilkan — hook paling nempel, sebut "Star Jastip", tanpa angka harga, maks 90 karakter'),
+    ajakan: str('Baris lirik penutup (outro) yang sekaligus ajakan, mis. "Titip sekarang, ketik MAU ke Star Jastip~", maks 70 karakter'),
   });
-  const isi = `Buat VIDEO CERITA vertikal 9:16 (±20-28 detik) gaya konten "curhat relatable" yang lagi ramai di Reels/TikTok:
-- Footage = gambar adegan 3D ala film animasi (dibuat AI dari prompt_gambar), tiap adegan 1 gambar.
-- Teks muncul per kalimat di tengah layar, 1-2 kata kunci berwarna kuning.
-- Narasi dinyanyikan/dibacakan berirama di atas musik ceria — tulis kalimat yang berima/berirama enak (seperti lirik lagu pendek), santai, bahasa gaul sopan.
+  const isi = `Ciptakan LAGU ORISINAL pendek untuk promosi, lalu jadikan VIDEO vertikal 9:16 (±20-28 detik) ala konten lagu cerita di Reels/TikTok:
+- Footage = gambar adegan 3D ala film animasi (dibuat AI dari prompt_gambar), tiap baris lirik 1 gambar.
+- Lirik muncul per baris di tengah layar, 1-2 kata kunci berwarna kuning.
+- Lirik DINYANYIKAN di atas musik pop ceria (±100 BPM).
 
-Alur WAJIB:
-1. HOOK masalah yang relate (adegan 1 harus bikin berhenti scroll, berupa pertanyaan/keluhan).
+Aturan LIRIK (penting!):
+- Ini lagu ciptaan sendiri: JANGAN memakai/memelesetkan lirik atau judul lagu yang sudah ada.
+- Bahasa Indonesia santai/gaul sopan, enak dinyanyikan: tiap baris 6-12 kata, suku kata antar baris kira-kira sama panjang.
+- BERIMA: baris berpasangan berakhiran bunyi sama (a-a-b-b), mis. "...ke Dubai / ...yang dicari", "...lupa titipan / ...cuma gantungan".
+- Struktur: BAIT (adegan-adegan, menceritakan alurnya) → REFF (narasi_produk: hook singkat yang nempel di kepala, menyebut Star Jastip) → OUTRO (ajakan).
+- Boleh pakai kata isian khas lagu ("yeay", "uh-oh", "lalala") secukupnya, jangan berlebihan.
+
+Alur cerita dalam bait:
+1. HOOK masalah yang relate (baris 1 harus bikin berhenti scroll).
 2. Masalah memuncak / plot twist kecil yang lucu.
 3. Teman/tokoh lain kasih solusi: titip langsung lewat STARJASTIP (barang dibeli langsung di toko UAE & dibawa di bagasi, tanpa ongkir internasional, sistem PO).
 4. Lega/senang.
@@ -2742,10 +2749,10 @@ const SUARA_TTS: Record<string, { voice: string; gaya: string }> = {
   // Kak Star & narator: suara perempuan muda yang ceria.
   star: { voice: 'Leda', gaya: 'cheerful, warm and energetic young Indonesian woman, casual and friendly' },
   narator: { voice: 'Leda', gaya: 'enthusiastic, warm and persuasive, like a short upbeat promo ad, casual Indonesian' },
-  // Video cerita: bercerita berirama seperti lirik lagu santai di atas musik.
+  // Video cerita: lirik lagu orisinal yang DINYANYIKAN di atas musik pop ceria.
   cerita: {
     voice: 'Leda',
-    gaya: 'storytelling like a light upbeat jingle: rhythmic, sing-song melodic delivery, playful and relatable, young Indonesian woman, casual',
+    gaya: 'SING these song lyrics (do not speak them): cheerful original pop jingle melody around 100 BPM, on-beat, clear melodic pitch that rises and falls, hold the last vowel of each line, bright and playful young Indonesian female singer',
   },
   // Teman: suara laki-laki santai yang penasaran.
   teman: { voice: 'Puck', gaya: 'casual young Indonesian man, curious and a little confused' },

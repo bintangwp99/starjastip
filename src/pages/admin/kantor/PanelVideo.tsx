@@ -477,7 +477,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
             {(
               [
                 ['animasi', '🎬 Animasi maskot & adegan grafis'],
-                ['cerita', '📖 Cerita AI (gambar 3D + teks per kalimat + musik)'],
+                ['cerita', '🎤 Lagu cerita AI (lagu ciptaan sendiri + gambar 3D + lirik per baris + musik)'],
               ] as const
             ).map(([m, label]) => (
               <button
