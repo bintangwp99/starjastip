@@ -212,6 +212,10 @@ export interface VideoKonten {
   mode?: 'animasi' | 'cerita';
   /** Video cerita: deskripsi tokoh (untuk konsistensi gambar). */
   tokoh?: string;
+  /** Lagu cerita dari Lyria (mp3 di Storage) — durasi adegan sudah disesuaikan dengan lagu. */
+  lagu_url?: string;
+  lagu_lirik?: string;
+  lagu_detik?: number;
 }
 
 export interface TugasKonten {

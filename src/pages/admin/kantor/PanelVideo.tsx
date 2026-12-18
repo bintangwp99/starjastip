@@ -83,11 +83,17 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [pakaiSuara, setPakaiSuara] = useState(true);
   const [membuatSuara, setMembuatSuara] = useState<string | null>(null);
   const ctxAudio = useRef<AudioContext | null>(null);
-  const aktifSuara = pakaiSuara && suara ? suara : null;
+  // Lagu cerita (Lyria): bila ada & dipakai, lagu jadi satu-satunya audio (tanpa narasi TTS & musik buatan).
+  const [pakaiLagu, setPakaiLagu] = useState(true);
+  const [membuatLagu, setMembuatLagu] = useState(false);
+  const laguSimpan = useRef<{ url: string; buffer: AudioBuffer } | null>(null);
+  const aktifLagu = cerita && !!video?.lagu_url && pakaiLagu;
+  const aktifSuara = !aktifLagu && pakaiSuara && suara ? suara : null;
+  const aktifMusik = pakaiMusik && !aktifLagu;
   // Salinan adegan bersuara tetap memakai gambar cerita terbaru (gambar bisa dibuat setelah suara).
   const adeganPakai = aktifSuara ? aktifSuara.adegan.map((a, i) => ({ ...a, gambar_url: video?.adegan[i]?.gambar_url ?? a.gambar_url })) : (video?.adegan ?? []);
   const total = video ? durasiTotal(adeganPakai) : 0;
-  const mp4 = (formatRekaman(!!aktifSuara || pakaiMusik) ?? '').startsWith('video/mp4');
+  const mp4 = (formatRekaman(!!aktifSuara || aktifMusik || aktifLagu) ?? '').startsWith('video/mp4');
 
   // Skenario baru → suara lama tidak berlaku lagi; musik otomatis aktif untuk video cerita.
   useEffect(() => {
@@ -189,13 +195,36 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     setMembuatSuara(null);
   }
 
-  /** Opsi suara untuk pemutar: narasi + musik latar (null jika tanpa keduanya). */
+  /** Lyria menciptakan & menyanyikan lagu dari lirik Raka (±30 detik). */
+  async function buatLagu() {
+    if (!video) return;
+    gantiTampilan(() => undefined);
+    setMembuatLagu(true);
+    onSibuk(true);
+    const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'lagu_cerita', tugas_id: t.id });
+    onSibuk(false);
+    setMembuatLagu(false);
+    if (error || !data) return toast(`Lagu: ${error ?? 'gagal dibuat'}`, 'error');
+    setPakaiLagu(true);
+    onTugasBaru(data.tugas);
+    toast('Lagu siap 🎤 Putar pratinjau untuk mendengar');
+  }
+
+  /** Opsi suara untuk pemutar: lagu Lyria, atau narasi + musik latar (null jika tanpa suara). */
   async function opsiSuara() {
-    if (!aktifSuara && !pakaiMusik) return null;
+    if (!aktifSuara && !aktifMusik && !aktifLagu) return null;
     const ctx = audio();
     await ctx.resume();
+    if (aktifLagu && video?.lagu_url) {
+      if (laguSimpan.current?.url !== video.lagu_url) {
+        const res = await fetch(video.lagu_url);
+        if (!res.ok) throw new Error('Lagu tidak bisa diunduh');
+        laguSimpan.current = { url: video.lagu_url, buffer: await ctx.decodeAudioData(await res.arrayBuffer()) };
+      }
+      return { ctx, klip: [{ mulai: 0, buffer: laguSimpan.current.buffer }] };
+    }
     const klip = [...(aktifSuara?.klip ?? [])];
-    if (pakaiMusik) {
+    if (aktifMusik) {
       const vol = aktifSuara ? 0.4 : 0.9; // musik dikecilkan bila ada narasi
       const kunci = `${total.toFixed(1)}|${acak}|${vol}`;
       if (musikSimpan.current?.kunci !== kunci) musikSimpan.current = { kunci, buffer: await buatMusikLatar(total + 0.4, acak, vol) };
@@ -393,11 +422,30 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                     Gambar 3D dibuat FreeModel (±30 detik per gambar, ±US$0,002/gambar dari <b>saldo</b> FreeModel — bukan token gratis). Klik
                     “lukis ulang” di adegan yang kurang pas. Produk di akhir video memakai foto & harga asli.
                   </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-rose-100 pt-3">
+                    <button className="btn-emas" onClick={buatLagu} disabled={membuatLagu || merekam || !!membuatGambar}>
+                      {membuatLagu ? '🎤 Menciptakan lagu... (±1 menit)' : video.lagu_url ? '🔄 Ciptakan ulang lagu' : '🎤 Ciptakan lagu dari lirik (AI)'}
+                    </button>
+                    {video.lagu_url && (
+                      <>
+                        <label className="flex items-center gap-2 text-sm">
+                          <input type="checkbox" checked={pakaiLagu} onChange={(e) => gantiTampilan(() => setPakaiLagu(e.target.checked))} disabled={merekam} />
+                          Pakai lagu di video
+                        </label>
+                        <audio controls src={video.lagu_url} className="h-8 max-w-full" />
+                      </>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Lagu easy listening ±30 detik dengan vokal asli, dinyanyikan dari lirik di atas oleh <b>Lyria</b> (Google). Memakai
+                    GEMINI_API_KEY yang ber-billing (berbayar per lagu). Durasi adegan otomatis mengikuti lagu; tiap hasil bisa beda, klik
+                    “ciptakan ulang” bila kurang enak. Lagu & suara buatan AI.
+                  </p>
                 </div>
               )}
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={pakaiMusik} onChange={(e) => gantiTampilan(() => setPakaiMusik(e.target.checked))} disabled={merekam} />
-                🎵 <b>Musik latar ceria</b> (dibuat otomatis, bebas hak cipta — 🎲 acak = lagu lain)
+                <input type="checkbox" checked={aktifMusik} onChange={(e) => gantiTampilan(() => setPakaiMusik(e.target.checked))} disabled={merekam || aktifLagu} />
+                🎵 <b>Musik latar ceria</b> (dibuat otomatis, bebas hak cipta — 🎲 acak = lagu lain){aktifLagu && ' — tidak dipakai karena video memakai lagu'}
               </label>
               {!cerita && (
               <label className="flex items-center gap-2 text-sm">
@@ -444,7 +492,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                 </div>
                 <p className="mt-1 text-xs text-gray-500">
                   {cerita
-                    ? 'Cerita dibacakan berirama seperti jingle di atas musik. '
+                    ? 'Tanpa lagu: lirik dibacakan lembut & santai di atas musik latar (tidak dipakai bila video memakai lagu). '
                     : 'Kak Star membacakan narasi tiap adegan; drama dibacakan 2 suara (Kak Star & Teman). '}
                   Suara dibuat Gemini TTS, durasi adegan otomatis menyesuaikan panjang suara.
                 </p>
@@ -459,8 +507,8 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
               </div>
               <p className="text-xs text-gray-500">
                 Perekaman berjalan real-time (±{Math.round(total)} detik) — jangan pindah tab selama merekam.
-                {aktifSuara || pakaiMusik
-                  ? ` Video berisi ${[aktifSuara && 'suara narasi', pakaiMusik && 'musik latar'].filter(Boolean).join(' + ')}.`
+                {aktifSuara || aktifMusik || aktifLagu
+                  ? ` Video berisi ${[aktifLagu && 'lagu', aktifSuara && 'suara narasi', aktifMusik && 'musik latar'].filter(Boolean).join(' + ')}.`
                   : ' Video tanpa suara; buat suara narasi atau aktifkan musik di atas.'}
                 {!mp4 && ' Browser ini menyimpan dalam format WebM; untuk MP4 pakai Chrome/Edge versi terbaru atau Safari.'}
               </p>

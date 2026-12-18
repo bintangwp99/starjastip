@@ -2533,7 +2533,7 @@ async function buatCerita(db: Db, t: Tugas, arahan: string) {
   const isi = `Ciptakan LAGU ORISINAL pendek untuk promosi, lalu jadikan VIDEO vertikal 9:16 (±20-28 detik) ala konten lagu cerita di Reels/TikTok:
 - Footage = gambar adegan 3D ala film animasi (dibuat AI dari prompt_gambar), tiap baris lirik 1 gambar.
 - Lirik muncul per baris di tengah layar, 1-2 kata kunci berwarna kuning.
-- Lirik DINYANYIKAN di atas musik pop ceria (±100 BPM).
+- Lirik DINYANYIKAN penyanyi perempuan dengan lagu easy listening (akustik santai ±85 BPM) — tulis lirik yang mengalir lembut, manis, tidak teriak-teriak.
 
 Aturan LIRIK (penting!):
 - Ini lagu ciptaan sendiri: JANGAN memakai/memelesetkan lirik atau judul lagu yang sudah ada.
@@ -2680,6 +2680,99 @@ async function gambarCerita(db: Db, id: string, ke: number) {
 }
 
 // ---------------------------------------------------------
+// LAGU CERITA: lirik Raka dinyanyikan sungguhan oleh Lyria (model musik Google, Gemini API).
+// Durasi adegan diskalakan ke panjang lagu & tiap baris lirik diberi jadwal waktu,
+// supaya teks di layar muncul bersamaan dengan baris yang sedang dinyanyikan.
+// ---------------------------------------------------------
+const GAYA_LAGU =
+  'Easy listening, warm mellow acoustic pop, relaxed tempo around 85 BPM, soft nylon-string guitar, light Rhodes piano, gentle brushed drums, ' +
+  'subtle bass. Smooth, natural, soft and sweet young female vocals singing clearly in Indonesian (Bahasa Indonesia) with natural Indonesian pronunciation, ' +
+  'relaxed and effortless, never shouting or forced. Catchy but calm, cozy coffee-shop feel.';
+
+const detikKe = (d: number) => `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, '0')}`;
+
+async function laguCerita(db: Db, id: string) {
+  const kunci = Deno.env.get('GEMINI_API_KEY');
+  if (!kunci) throw new Error('GEMINI_API_KEY belum diisi di Supabase Secrets (lagu dibuat dengan Lyria dari Google)');
+  const { data, error } = await db.from('tugas_konten').select('video').eq('id', id).maybeSingle();
+  if (error || !data) throw new Error('Tugas tidak ditemukan');
+  const v = data.video as Record<string, unknown> | null;
+  const adegan = daftar<Record<string, unknown>>(v?.adegan);
+  if (!v || v.mode !== 'cerita' || !adegan.length) throw new Error('Lagu hanya untuk video "Lagu cerita AI" — buat videonya dulu');
+
+  // lyria-3-clip-preview selalu 30 detik (pas untuk Reels/Story). Bisa diganti lewat Secret LYRIA_MODEL.
+  const model = Deno.env.get('LYRIA_MODEL')?.trim() || 'lyria-3-clip-preview';
+  const panjang = 30;
+  const asli = adegan.map((a) => Math.max(1, Number(a.durasi) || 3));
+  const skala = panjang / asli.reduce((s, d) => s + d, 0);
+  const durasi = asli.map((d) => Math.round(d * skala * 10) / 10);
+  durasi[durasi.length - 1] = Math.round((panjang - durasi.slice(0, -1).reduce((s, d) => s + d, 0)) * 10) / 10;
+
+  let t = 0;
+  let sudahReff = false;
+  const baris = adegan.map((a, i) => {
+    const dari = t;
+    t += durasi[i];
+    const lirik = potong(a.narasi || (a.jenis === 'cerita' ? a.teks : ''), 120);
+    const bagian =
+      a.jenis === 'cerita' ? 'Verse' : a.jenis === 'penutup' ? 'Outro' : lirik && !sudahReff ? ((sudahReff = true), 'Chorus') : 'Instrumental';
+    const isi = lirik ? `sing: "${lirik}"` : 'soft instrumental with light humming, no new lyrics';
+    return `[${detikKe(dari)} - ${detikKe(t)}] ${bagian}: ${isi}`;
+  });
+  const prompt = `Create a ${panjang}-second ORIGINAL song in Indonesian. Style: ${GAYA_LAGU}
+Sing exactly these original lyrics (do not translate or change the words), following this timing so each line starts on time:
+${baris.join('\n')}
+End softly with a gentle final chord.`;
+
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': kunci, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    signal: AbortSignal.timeout(140_000),
+  }).catch(() => null);
+  if (!res) throw new Error('Lyria terlalu lama membuat lagu (lebih dari 140 detik) — coba lagi');
+  const j = (await res.json().catch(() => null)) as Record<string, any> | null;
+  if (!res.ok) {
+    const pesan = String(j?.error?.message ?? res.statusText).slice(0, 250);
+    if (res.status === 429 || res.status === 403 || /billing|paid|free tier|quota/i.test(pesan))
+      throw new Error(`Lyria menolak (${res.status}): biasanya karena Gemini API belum ber-billing (Lyria berbayar per lagu). Detail: ${pesan}`);
+    if (res.status === 404) throw new Error(`Model lagu "${model}" tidak ditemukan. Isi Secret LYRIA_MODEL dengan model Lyria yang tersedia. (${pesan})`);
+    throw new Error(`Lagu gagal dibuat Lyria (${res.status}): ${pesan}`);
+  }
+  const parts = daftar<Record<string, any>>(j?.candidates?.[0]?.content?.parts);
+  const audio = parts.find((p) => typeof p.inlineData?.data === 'string')?.inlineData;
+  if (!audio) {
+    const alasan = String(j?.candidates?.[0]?.finishReason ?? j?.promptFeedback?.blockReason ?? '');
+    throw new Error(`Lyria tidak mengirim lagu${alasan ? ` (${alasan})` : ''} — coba lagi atau buat ulang liriknya`);
+  }
+  const lirikAi = parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('\n').trim();
+  const mime = String(audio.mimeType || 'audio/mpeg');
+  const ext = /wav/.test(mime) ? 'wav' : 'mp3';
+  const bin = Uint8Array.from(atob(audio.data), (ch) => ch.charCodeAt(0));
+  const path = `konten-cerita/${id}/lagu-${Date.now()}.${ext}`;
+  const up = await db.storage.from('produk').upload(path, bin, { contentType: mime, upsert: true });
+  if (up.error) throw new Error(`Gagal menyimpan lagu: ${up.error.message}`);
+  const url = db.storage.from('produk').getPublicUrl(path).data.publicUrl;
+
+  // Baca ulang (gambar bisa sedang dibuat bersamaan), lalu set durasi adegan mengikuti lagu.
+  const { data: kini } = await db.from('tugas_konten').select('video').eq('id', id).maybeSingle();
+  const vk = (kini?.video ?? v) as Record<string, unknown>;
+  const lama = String(vk.lagu_url ?? '');
+  const adeganBaru = daftar<Record<string, unknown>>(vk.adegan).map((a, i) => ({ ...a, durasi: durasi[i] ?? a.durasi }));
+  const { data: baru, error: e2 } = await db
+    .from('tugas_konten')
+    .update({ video: { ...vk, adegan: adeganBaru, lagu_url: url, lagu_lirik: potong(lirikAi, 2000), lagu_detik: panjang } })
+    .eq('id', id)
+    .select('*')
+    .maybeSingle();
+  if (e2) throw new Error(`Gagal menyimpan lagu: ${e2.message}`);
+  const jejak = lama.split('/object/public/produk/')[1];
+  if (jejak?.startsWith('konten-cerita/')) await db.storage.from('produk').remove([decodeURIComponent(jejak)]);
+  await db.from('log_kantor_ai').insert({ tugas_id: id, karyawan: 'Raka', pesan: `Menciptakan lagu ${panjang} detik untuk video cerita · model: ${model}` });
+  return baru;
+}
+
+// ---------------------------------------------------------
 // Menjalankan satu langkah berikutnya sesuai status tugas
 // ---------------------------------------------------------
 async function kerjakan(db: Db, id: string) {
@@ -2749,10 +2842,10 @@ const SUARA_TTS: Record<string, { voice: string; gaya: string }> = {
   // Kak Star & narator: suara perempuan muda yang ceria.
   star: { voice: 'Leda', gaya: 'cheerful, warm and energetic young Indonesian woman, casual and friendly' },
   narator: { voice: 'Leda', gaya: 'enthusiastic, warm and persuasive, like a short upbeat promo ad, casual Indonesian' },
-  // Video cerita: lirik lagu orisinal yang DINYANYIKAN di atas musik pop ceria.
+  // Video cerita TANPA lagu Lyria: lirik dibacakan lembut & santai (tidak dipaksa bernyanyi).
   cerita: {
     voice: 'Leda',
-    gaya: 'SING these song lyrics (do not speak them): cheerful original pop jingle melody around 100 BPM, on-beat, clear melodic pitch that rises and falls, hold the last vowel of each line, bright and playful young Indonesian female singer',
+    gaya: 'soft, warm and relaxed spoken-word over easy-listening music: calm natural rhythm, gentle smile in the voice, young Indonesian woman, do not sing',
   },
   // Teman: suara laki-laki santai yang penasaran.
   teman: { voice: 'Puck', gaya: 'casual young Indonesian man, curious and a little confused' },
@@ -2912,6 +3005,10 @@ Deno.serve(async (req) => {
       const ke = Math.floor(Number(body.ke));
       if (!(ke >= 0 && ke < 20)) return json(400, { error: 'Nomor adegan tidak valid' });
       return json(200, { ok: true, tugas: await gambarCerita(db, body.tugas_id, ke) });
+    }
+    if (body.aksi === 'lagu_cerita') {
+      if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });
+      return json(200, { ok: true, tugas: await laguCerita(db, body.tugas_id) });
     }
     if (body.aksi === 'suara') {
       const teks = potong(body.teks, 400);
