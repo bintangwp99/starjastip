@@ -7,7 +7,7 @@
 import { panggilFungsi } from './fungsi';
 import type { AdeganVideo, Produk } from './types';
 
-export type PeranSuara = 'star' | 'teman' | 'narator';
+export type PeranSuara = 'star' | 'teman' | 'narator' | 'cerita';
 export interface KlipSuara {
   mulai: number;
   buffer: AudioBuffer;
@@ -67,11 +67,12 @@ export async function siapkanSuara(
   ctx: AudioContext,
   onProgres?: (selesai: number, total: number) => void,
 ): Promise<{ adegan: AdeganVideo[]; klip: KlipSuara[] }> {
-  // Daftar kalimat per adegan
+  // Daftar kalimat per adegan (video cerita: semua dibacakan berirama seperti jingle)
+  const cerita = adegan.some((a) => a.jenis === 'cerita');
   const rencana = adegan.map((a) =>
     a.jenis === 'drama'
       ? (a.dialog ?? []).filter((d) => d.teks.trim()).map((d) => ({ teks: rapikanUcapan(d.teks), peran: d.siapa as PeranSuara }))
-      : [{ teks: narasiAdegan(a, produk), peran: 'narator' as PeranSuara }].filter((x) => x.teks.length >= 2),
+      : [{ teks: narasiAdegan(a, produk), peran: (cerita ? 'cerita' : 'narator') as PeranSuara }].filter((x) => x.teks.length >= 2),
   );
   const total = rencana.reduce((s, r) => s + r.length, 0);
   if (!total) throw new Error('Tidak ada teks narasi. Minta Raka membuat ulang skenario.');

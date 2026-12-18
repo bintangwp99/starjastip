@@ -34,6 +34,8 @@ export interface AsetVideo {
   acak: number;
   /** Mode 3D: dunia Three.js yang dirender di belakang teks (null = 2D). */
   dunia?: Dunia3D | null;
+  /** Video cerita: gambar adegan buatan AI, kunci = URL. */
+  cerita?: Map<string, HTMLImageElement>;
 }
 
 // ---------- palet tiap gaya ----------
@@ -197,6 +199,19 @@ export async function siapkanAset(adegan: AdeganVideo[], produk: Map<number, Pro
     }),
   );
   return foto;
+}
+
+/** Muat gambar adegan cerita (buatan AI) yang sudah ada URL-nya. */
+export async function siapkanGambarCerita(adegan: AdeganVideo[]) {
+  const peta = new Map<string, HTMLImageElement>();
+  const url = [...new Set(adegan.map((a) => a.gambar_url).filter((u): u is string => !!u))];
+  await Promise.all(
+    url.map(async (u) => {
+      const img = await muatGambar(u);
+      if (img) peta.set(u, img);
+    }),
+  );
+  return peta;
 }
 
 function bungkus(c: CanvasRenderingContext2D, teks: string, lebar: number) {
@@ -1370,6 +1385,113 @@ function varianProduk(a: AdeganVideo, i: number) {
 
 export const durasiTotal = (adegan: AdeganVideo[]) => adegan.reduce((s, a) => s + a.durasi, 0);
 
+// ---------- video cerita ----------
+/** Pecah kalimat jadi potongan subtitle (per frasa, maks 6 kata) yang muncul bergantian. */
+export function potongSubtitle(teks: string): string[] {
+  const frasa = teks.split(/(?<=[,.?!…;:])\s+/).filter(Boolean);
+  const hasil: string[] = [];
+  for (const f of frasa) {
+    const kata = f.split(/\s+/).filter(Boolean);
+    const n = Math.ceil(kata.length / 6);
+    const per = Math.ceil(kata.length / n);
+    for (let i = 0; i < kata.length; i += per) hasil.push(kata.slice(i, i + per).join(' '));
+  }
+  return hasil.length ? hasil : [teks];
+}
+
+const bersihKata = (k: string) => k.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Subtitle gaya Reels: putih tebal bergaris hitam, kata kunci kuning, muncul dengan efek pop. */
+function subtitleCerita(c: CanvasRenderingContext2D, potong: string, sorot: string[], p: number, y: number) {
+  const kunci = new Set(sorot.flatMap((s) => s.split(/\s+/)).map(bersihKata).filter(Boolean));
+  let ukuran = 86;
+  let baris: string[] = [];
+  for (; ukuran >= 52; ukuran -= 4) {
+    c.font = `900 ${ukuran}px Inter, sans-serif`;
+    baris = bungkus(c, potong, W - 170);
+    if (baris.length <= 4) break;
+  }
+  const skala = 0.82 + 0.18 * pantul(jepit(p / 0.22));
+  const tinggi = ukuran * 1.18;
+  c.save();
+  c.translate(W / 2, y);
+  c.scale(skala, skala);
+  c.globalAlpha = jepit(p / 0.12);
+  c.textBaseline = 'middle';
+  c.textAlign = 'left';
+  c.lineJoin = 'round';
+  baris.forEach((b, i) => {
+    const kata = b.split(' ');
+    const spasi = c.measureText(' ').width;
+    const lebar = c.measureText(b).width;
+    let x = -lebar / 2;
+    const yy = (i - (baris.length - 1) / 2) * tinggi;
+    for (const k of kata) {
+      const w = c.measureText(k).width;
+      c.lineWidth = ukuran * 0.16;
+      c.strokeStyle = 'rgba(0,0,0,0.92)';
+      c.shadowColor = 'rgba(0,0,0,0.45)';
+      c.shadowBlur = 18;
+      c.strokeText(k, x, yy);
+      c.shadowBlur = 0;
+      c.fillStyle = kunci.has(bersihKata(k)) ? '#F7D046' : '#FFFFFF';
+      c.fillText(k, x, yy);
+      x += w + spasi;
+    }
+  });
+  c.restore();
+}
+
+/** Adegan cerita: gambar AI memenuhi layar (zoom & geser pelan) + subtitle per frasa. */
+function adeganCerita(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo, i: number) {
+  const img = a.gambar_url ? aset.cerita?.get(a.gambar_url) : undefined;
+  const p = jepit(t / Math.max(0.5, a.durasi));
+  if (img) {
+    // Ken Burns: arah zoom/geser berganti tiap adegan.
+    const masukZoom = i % 2 === 0;
+    const zoom = masukZoom ? 1.04 + 0.1 * p : 1.14 - 0.1 * p;
+    const skala = Math.max(W / img.width, H / img.height) * zoom;
+    const w = img.width * skala;
+    const h = img.height * skala;
+    const arah = [1, -1, 0][i % 3];
+    const x = (W - w) / 2 + arah * (w - W) * 0.35 * (p - 0.5);
+    const y = (H - h) / 2 + (i % 2 ? 1 : -1) * (h - H) * 0.25 * (p - 0.5);
+    c.drawImage(img, x, y, w, h);
+  } else {
+    const g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#3B2F4A');
+    g.addColorStop(1, '#1B1424');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    c.font = '600 40px Inter, sans-serif';
+    c.fillStyle = 'rgba(255,255,255,0.55)';
+    c.textAlign = 'center';
+    c.fillText(`🎨 Gambar adegan ${i + 1} belum dibuat`, W / 2, H * 0.3);
+  }
+  // Bayangan lembut di bawah agar subtitle selalu terbaca.
+  const bayang = c.createLinearGradient(0, H * 0.45, 0, H);
+  bayang.addColorStop(0, 'rgba(0,0,0,0)');
+  bayang.addColorStop(1, 'rgba(0,0,0,0.35)');
+  c.fillStyle = bayang;
+  c.fillRect(0, H * 0.45, W, H * 0.55);
+
+  // Subtitle: tiap potongan mendapat waktu sebanding panjang hurufnya.
+  const potongan = potongSubtitle(a.teks);
+  const bobot = potongan.map((x) => x.length + 6);
+  const jumlah = bobot.reduce((s, x) => s + x, 0);
+  const awal = 0.15;
+  const pakai = Math.max(0.5, a.durasi - awal - 0.2);
+  let m = awal;
+  for (let k = 0; k < potongan.length; k++) {
+    const d = (bobot[k] / jumlah) * pakai;
+    if (t < m + d || k === potongan.length - 1) {
+      if (t >= m) subtitleCerita(c, potongan[k], a.sorot ?? [], (t - m) / Math.max(0.3, d), H * 0.6);
+      break;
+    }
+    m += d;
+  }
+}
+
 /** Adegan format unik; true jika jenisnya dikenali. */
 function adeganUnik(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, aset: AsetVideo) {
   if (a.jenis === 'chat') adeganChat(c, a, t, aset);
@@ -1400,6 +1522,7 @@ function gambarAdegan(c: CanvasRenderingContext2D, a: AdeganVideo, t: number, as
     if (a.jenis !== 'slide') footer(c);
     return;
   }
+  if (a.jenis === 'cerita') return adeganCerita(c, a, t, aset, i);
   if (a.jenis !== 'slide') logo(c);
   if (a.jenis === 'slide') adeganSlide(c, a, t, aset);
   else if (a.jenis === 'produk') adeganProduk(c, a, t, aset, varianProduk(a, i));
@@ -1469,7 +1592,11 @@ export function gambarFrame(c: CanvasRenderingContext2D, adegan: AdeganVideo[], 
       c.save();
       // Transisi keluar di akhir adegan (kecuali adegan terakhir) — jenisnya berganti-ganti.
       const sisa = selesai - waktu;
-      if (i < adegan.length - 1 && sisa < TRANSISI) {
+      if (a.jenis === 'cerita' && i < adegan.length - 1 && sisa < TRANSISI) {
+        // Video cerita: lebur silang lembut ke adegan berikutnya.
+        gambarAdegan(c, adegan[i + 1], 0, aset, i + 1, proj);
+        c.globalAlpha = sisa / TRANSISI;
+      } else if (i < adegan.length - 1 && sisa < TRANSISI) {
         const k = 1 - sisa / TRANSISI; // 0 → 1
         const jenis = JENIS_TRANSISI[(i + ACAK) % JENIS_TRANSISI.length];
         if (jenis === 'geser') c.translate(-k * k * W, 0);

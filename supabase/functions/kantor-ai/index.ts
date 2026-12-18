@@ -2234,11 +2234,12 @@ Saran tampilan segar: gaya ${g1} atau ${g2}${gayaTerbaru.size ? ` (video-video t
 DILARANG hook/teks basi: "Halo Kak!", "Oleh-oleh asli dari UAE", "Jangan sampai kehabisan", "Yuk order sekarang", "PO dibuka", "Pesan sekarang!" — buat pembuka yang tidak bisa ditebak.`;
 }
 
-async function buatVideo(db: Db, id: string, arahan: string) {
+async function buatVideo(db: Db, id: string, arahan: string, mode = 'animasi') {
   const { data, error } = await db.from('tugas_konten').select('*').eq('id', id).maybeSingle();
   if (error || !data) throw new Error('Tugas tidak ditemukan');
   const t = data as Tugas;
   t.produk_ids = (t.produk_ids ?? []).map(Number);
+  if (mode === 'cerita') return buatCerita(db, t, arahan);
   const slides = daftar<Record<string, unknown>>((t.desain as Record<string, unknown> | null)?.slides);
 
   const [{ produk, tutup }, kupon, terbaru] = await Promise.all([muatToko(db), kuponTugas(db, t), tampilanTerbaru(t)]);
@@ -2370,6 +2371,190 @@ ${teksProduk(terpilih)}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
 }
 
 // ---------------------------------------------------------
+// VIDEO CERITA (gaya konten "curhat relatable" di Reels/TikTok):
+// gambar adegan 3D ala film animasi buatan AI (FreeModel) + teks per kalimat
+// dengan kata kunci kuning + narasi berirama + musik latar.
+// Raka menulis cerita & deskripsi gambar; gambar dibuat per adegan (aksi gambar_cerita).
+// Produk SELALU tampil dari foto & harga asli di adegan akhir (bukan dari gambar AI).
+// ---------------------------------------------------------
+const PREMIS_CERITA = [
+  'titip oleh-oleh ke teman yang ke Dubai, yang datang malah barang beda / pesanan dilupakan',
+  'lihat coklat Dubai viral di medsos, cari di mana-mana tidak ketemu atau harganya bikin kaget',
+  'bingung mau kasih oleh-oleh apa ke mertua/keluarga saat kumpul, takut terlihat asal-asalan',
+  'teman kantor pamer oleh-oleh UAE, tokoh utama penasaran ingin punya juga',
+  'pikir jastip luar negeri pasti mahal ongkir, ternyata barangnya dibawa langsung di bagasi',
+  'mau kado spesial untuk pasangan/ibu yang tidak pasaran',
+  'kangen rasa Timur Tengah setelah umrah/liburan, tapi tidak ada yang jual yang asli',
+  'beli versi "KW" di marketplace, rasanya kecewa, lalu temannya membongkar rahasia',
+];
+
+async function buatCerita(db: Db, t: Tugas, arahan: string) {
+  const [{ produk, tutup }, kupon] = await Promise.all([muatToko(db), kuponTugas(db, t)]);
+  const terpilih = produk.filter((p) => t.produk_ids.includes(p.id));
+  if (!terpilih.length) throw new Error('Pilih minimal 1 produk di konten ini dulu');
+  const [p1, p2] = ambilAcak(PREMIS_CERITA, 2);
+  const schema = obj({
+    konsep: str('Judul/ide cerita 1 kalimat'),
+    tokoh: str(
+      'Deskripsi visual SEMUA tokoh dalam BAHASA INGGRIS, sangat spesifik & konsisten (gender, usia, hijab/rambut, warna & model baju, aksesori), mis. "Mira: Indonesian woman, 25, beige hijab, cream oversized blazer, round face; Dina: ..." — maks 3 tokoh, fiktif',
+    ),
+    adegan: arr(
+      obj({
+        teks: str('Satu kalimat cerita yang tampil di layar & dinyanyikan/dibacakan, bahasa lisan santai, maks 90 karakter'),
+        sorot: arr(str('kata'), '1-2 kata PENTING dari teks (persis sama tulisannya) yang diwarnai kuning'),
+        prompt_gambar: str(
+          'Deskripsi adegan dalam BAHASA INGGRIS untuk AI gambar: siapa (pakai nama tokoh), ekspresi, pose, lokasi, properti, sudut kamera. Tanpa tulisan/logo/kemasan bermerek.',
+        ),
+        durasi: { type: 'number', description: 'Detik, 2.5-4.5' },
+      }),
+      '4-6 adegan cerita',
+    ),
+    narasi_produk: str('Kalimat saat produk asli ditampilkan (tanpa angka harga), maks 90 karakter'),
+    ajakan: str('Kalimat penutup ajakan, mis. "Ketik MAU ke WA Star Jastip ya!", maks 70 karakter'),
+  });
+  const isi = `Buat VIDEO CERITA vertikal 9:16 (±20-28 detik) gaya konten "curhat relatable" yang lagi ramai di Reels/TikTok:
+- Footage = gambar adegan 3D ala film animasi (dibuat AI dari prompt_gambar), tiap adegan 1 gambar.
+- Teks muncul per kalimat di tengah layar, 1-2 kata kunci berwarna kuning.
+- Narasi dinyanyikan/dibacakan berirama di atas musik ceria — tulis kalimat yang berima/berirama enak (seperti lirik lagu pendek), santai, bahasa gaul sopan.
+
+Alur WAJIB:
+1. HOOK masalah yang relate (adegan 1 harus bikin berhenti scroll, berupa pertanyaan/keluhan).
+2. Masalah memuncak / plot twist kecil yang lucu.
+3. Teman/tokoh lain kasih solusi: titip langsung lewat STARJASTIP (barang dibeli langsung di toko UAE & dibawa di bagasi, tanpa ongkir internasional, sistem PO).
+4. Lega/senang.
+Setelah adegan cerita, website OTOMATIS menampilkan foto & harga asli produk (narasi_produk) lalu ajakan penutup — jadi JANGAN menggambar kemasan produk di prompt_gambar (cukup "a box of chocolates", "a small gift bag", dst. tanpa merek).
+
+Premis (pilih satu & kembangkan, boleh dipelintir): ${p1} — ATAU — ${p2}.
+Aturan cerita: ini SKIT FIKTIF dengan tokoh rekaan, BUKAN testimoni pembeli asli — jangan tulis "kata pembeli kami", jangan sebut rating/ulasan. Fakta toko hanya dari data. Jangan menyebut/menulis angka harga di teks.
+Aturan prompt_gambar: gaya visual sudah ditentukan sistem (3D animasi), kamu cukup menulis isi adegan. Tokoh harus SAMA di semua adegan (pakai nama dari kolom tokoh). Variasikan lokasi & sudut kamera (kamar, kafe, kantor, bandara, ruang keluarga, close-up wajah). Jangan ada tulisan/teks/logo di gambar. Sisakan area tengah-bawah agak lega untuk subtitle.${teksKupon(kupon)}
+
+Produk yang dipromosikan:
+${teksProduk(terpilih)}
+Naskah Sekar (inspirasi, boleh diabaikan): ${JSON.stringify(t.naskah?.hook ?? '')}${arahan ? `\n\nArahan pemilik: ${arahan}` : ''}`;
+
+  const hasil = await tanyaAi<{ konsep: string; tokoh: string; adegan: Record<string, unknown>[]; narasi_produk: string; ajakan: string }>(
+    `${konteksToko(tutup)}\n\nPeranmu: RAKA, Animator Video & penulis cerita pendek yang jago bikin konten relatable. Ceritamu lucu, hangat, tidak lebay, dan jujur sesuai data.`,
+    isi,
+    schema,
+    'medium',
+  );
+
+  const cerita = daftar<Record<string, unknown>>(hasil.adegan)
+    .map((a) => {
+      const teks = potong(a.teks, 110);
+      return {
+        jenis: 'cerita',
+        teks,
+        subteks: '',
+        produk_id: 0,
+        slide_ke: 0,
+        durasi: Math.min(5, Math.max(2.5, Number(a.durasi) || 3.2)),
+        animasi: 'zoom',
+        narasi: teks,
+        sorot: daftar<string>(a.sorot).map((s) => potong(s, 30)).filter((s) => s && teks.toLowerCase().includes(s.toLowerCase())).slice(0, 3),
+        prompt_gambar: potong(a.prompt_gambar, 900),
+        gambar_url: '',
+      };
+    })
+    .filter((a) => a.teks && a.prompt_gambar)
+    .slice(0, 7);
+  if (cerita.length < 3) throw new Error('Cerita dari AI terlalu pendek, coba buat ulang');
+
+  const kosong = { subteks: '', slide_ke: 0, ucapan: '', tata_letak: '', dialog: [] };
+  const akhir = [
+    ...terpilih.slice(0, 2).map((p, i) => ({
+      ...kosong,
+      jenis: 'produk',
+      teks: p.nama.slice(0, 40),
+      produk_id: p.id,
+      durasi: 3,
+      animasi: 'pop',
+      tata_letak: 'penuh',
+      narasi: i === 0 ? potong(hasil.narasi_produk, 120) : '',
+    })),
+    ...(kupon ? [{ ...kosong, jenis: 'kupon', teks: `Pakai kode ${kupon.kode}`, produk_id: 0, durasi: 3, animasi: 'pop', narasi: '' }] : []),
+    { ...kosong, jenis: 'penutup', teks: potong(hasil.ajakan, 70) || 'Titip sekarang di STARJASTIP!', subteks: 'Klik link di bio / story', produk_id: 0, durasi: 3, animasi: 'pop', narasi: potong(hasil.ajakan, 90) },
+  ];
+  const dibuat = new Date().toISOString();
+  const video = {
+    mode: 'cerita',
+    konsep: potong(hasil.konsep, 300),
+    tokoh: potong(hasil.tokoh, 900),
+    gaya: 'emas',
+    adegan: [...cerita.map((a) => ({ ...kosong, ...a })), ...akhir],
+    kupon: kupon ?? null,
+    maskot: false,
+    dibuat_pada: dibuat,
+  };
+  const { data: baru, error } = await db.from('tugas_konten').update({ video }).eq('id', t.id).select('*').maybeSingle();
+  if (error) throw new Error(`Gagal menyimpan cerita video: ${error.message}`);
+  await db.from('log_kantor_ai').insert({
+    tugas_id: t.id,
+    karyawan: 'Raka',
+    pesan: `Menulis video cerita "${video.konsep}" (${cerita.length} adegan bergambar) · model: ${modelTerakhir}`,
+  });
+  return baru;
+}
+
+/** Gaya visual tetap untuk semua gambar cerita (konsisten antar adegan). */
+const GAYA_GAMBAR_CERITA =
+  'Stylized 3D animated feature-film look, cute expressive characters with large eyes, soft cinematic lighting, warm cozy color palette, shallow depth of field, highly detailed, vertical 9:16 frame';
+
+/** Buat 1 gambar adegan cerita lewat FreeModel Images API, simpan ke Storage, catat URL-nya. */
+async function gambarCerita(db: Db, id: string, ke: number) {
+  const kunci = kunciPenyedia('freemodel');
+  if (!kunci) throw new Error('FREEMODEL_API_KEY belum diisi di Supabase Secrets');
+  const { data, error } = await db.from('tugas_konten').select('*').eq('id', id).maybeSingle();
+  if (error || !data) throw new Error('Tugas tidak ditemukan');
+  const video = (data as Tugas).video as Record<string, unknown> | null;
+  const adegan = daftar<Record<string, unknown>>(video?.adegan);
+  const a = adegan[ke];
+  if (!video || video.mode !== 'cerita' || !a || a.jenis !== 'cerita') throw new Error('Adegan cerita tidak ditemukan');
+
+  const prompt = `${GAYA_GAMBAR_CERITA}. Characters (keep exactly consistent): ${potong(video.tokoh, 900)}. Scene: ${potong(a.prompt_gambar, 900)}. Keep the lower-middle area slightly uncluttered for subtitles. Absolutely no text, letters, captions, logos, brand names or watermarks in the image.`;
+  const model = Deno.env.get('FREEMODEL_IMAGE_MODEL')?.trim() || 'sunburst-2.5';
+  const res = await fetch(`${PENYEDIA.freemodel.url}/images/generations`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${kunci}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, prompt: prompt.slice(0, 3900), n: 1, size: '1080x1920', response_format: 'b64_json' }),
+    signal: AbortSignal.timeout(140_000),
+  });
+  const j = (await res.json().catch(() => null)) as Record<string, any> | null;
+  if (!res.ok) {
+    const kode = String(j?.error?.code ?? '');
+    const pesan = String(j?.error?.message ?? res.statusText).slice(0, 200);
+    if (res.status === 402) throw new Error('Saldo FreeModel tidak cukup untuk membuat gambar (gambar tidak memakai token gratis). Isi saldo di dashboard freemodel.in lalu coba lagi.');
+    if (res.status === 429) throw new Error(`Batas pembuatan gambar FreeModel tercapai${kode === 'IMG_DAILY_LIMIT' ? ' untuk hari ini' : ''} — coba lagi nanti. (${pesan})`);
+    if (res.status === 401) throw new Error('FREEMODEL_API_KEY ditolak — cek Secret di Supabase');
+    throw new Error(`Gambar gagal dibuat FreeModel (${res.status}): ${pesan}`);
+  }
+  const b64 = j?.data?.[0]?.b64_json;
+  if (typeof b64 !== 'string') throw new Error('FreeModel tidak mengirim gambar');
+  const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  const jpg = bin[0] === 0xff && bin[1] === 0xd8;
+  const webp = String.fromCharCode(...bin.subarray(8, 12)) === 'WEBP';
+  const [ext, tipe] = jpg ? ['jpg', 'image/jpeg'] : webp ? ['webp', 'image/webp'] : ['png', 'image/png'];
+  const path = `konten-cerita/${id}/${ke}-${Date.now()}.${ext}`;
+  const up = await db.storage.from('produk').upload(path, bin, { contentType: tipe, upsert: true });
+  if (up.error) throw new Error(`Gagal menyimpan gambar: ${up.error.message}`);
+  const url = db.storage.from('produk').getPublicUrl(path).data.publicUrl;
+
+  // Baca ulang lalu ubah hanya adegan ini (aman bila beberapa gambar dibuat bergantian).
+  const { data: kini } = await db.from('tugas_konten').select('video').eq('id', id).maybeSingle();
+  const v = (kini?.video ?? video) as Record<string, unknown>;
+  const daftarBaru = daftar<Record<string, unknown>>(v.adegan);
+  const lama = String(daftarBaru[ke]?.gambar_url ?? '');
+  if (daftarBaru[ke]) daftarBaru[ke] = { ...daftarBaru[ke], gambar_url: url };
+  const { data: baru, error: e2 } = await db.from('tugas_konten').update({ video: { ...v, adegan: daftarBaru } }).eq('id', id).select('*').maybeSingle();
+  if (e2) throw new Error(`Gagal menyimpan gambar: ${e2.message}`);
+  // Hapus gambar lama adegan ini (hemat Storage).
+  const jejak = lama.split('/object/public/produk/')[1];
+  if (jejak?.startsWith('konten-cerita/')) await db.storage.from('produk').remove([decodeURIComponent(jejak)]);
+  await db.from('log_kantor_ai').insert({ tugas_id: id, karyawan: 'Raka', pesan: `Membuat gambar adegan cerita ${ke + 1} · model: ${model}` });
+  return baru;
+}
+
+// ---------------------------------------------------------
 // Menjalankan satu langkah berikutnya sesuai status tugas
 // ---------------------------------------------------------
 async function kerjakan(db: Db, id: string) {
@@ -2439,6 +2624,11 @@ const SUARA_TTS: Record<string, { voice: string; gaya: string }> = {
   // Kak Star & narator: suara perempuan muda yang ceria.
   star: { voice: 'Leda', gaya: 'cheerful, warm and energetic young Indonesian woman, casual and friendly' },
   narator: { voice: 'Leda', gaya: 'enthusiastic, warm and persuasive, like a short upbeat promo ad, casual Indonesian' },
+  // Video cerita: bercerita berirama seperti lirik lagu santai di atas musik.
+  cerita: {
+    voice: 'Leda',
+    gaya: 'storytelling like a light upbeat jingle: rhythmic, sing-song melodic delivery, playful and relatable, young Indonesian woman, casual',
+  },
   // Teman: suara laki-laki santai yang penasaran.
   teman: { voice: 'Puck', gaya: 'casual young Indonesian man, curious and a little confused' },
 };
@@ -2590,12 +2780,18 @@ Deno.serve(async (req) => {
     }
     if (body.aksi === 'video') {
       if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });
-      return json(200, { ok: true, tugas: await buatVideo(db, body.tugas_id, potong(body.arahan, 500)) });
+      return json(200, { ok: true, tugas: await buatVideo(db, body.tugas_id, potong(body.arahan, 500), body.mode === 'cerita' ? 'cerita' : 'animasi') });
+    }
+    if (body.aksi === 'gambar_cerita') {
+      if (typeof body.tugas_id !== 'string') return json(400, { error: 'tugas_id wajib' });
+      const ke = Math.floor(Number(body.ke));
+      if (!(ke >= 0 && ke < 20)) return json(400, { error: 'Nomor adegan tidak valid' });
+      return json(200, { ok: true, tugas: await gambarCerita(db, body.tugas_id, ke) });
     }
     if (body.aksi === 'suara') {
       const teks = potong(body.teks, 400);
       if (teks.length < 2) return json(400, { error: 'Teks narasi kosong' });
-      const peran = ['star', 'teman', 'narator'].includes(String(body.peran)) ? String(body.peran) : 'narator';
+      const peran = ['star', 'teman', 'narator', 'cerita'].includes(String(body.peran)) ? String(body.peran) : 'narator';
       return json(200, { ok: true, audio: await buatSuara(teks, peran) });
     }
     if (body.aksi === 'cek_bukti') {

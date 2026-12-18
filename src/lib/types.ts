@@ -169,7 +169,7 @@ export interface KuponStory {
 
 /** Satu adegan video promosi (skenario dari Raka). */
 export interface AdeganVideo {
-  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup' | 'drama' | 'chat' | 'kuis' | 'nota' | 'berita';
+  jenis: 'pembuka' | 'produk' | 'slide' | 'kupon' | 'hitung_mundur' | 'penutup' | 'drama' | 'chat' | 'kuis' | 'nota' | 'berita' | 'cerita';
   teks: string;
   subteks: string;
   produk_id: number;
@@ -186,6 +186,12 @@ export interface AdeganVideo {
   narasi?: string;
   /** Waktu mulai tiap baris dialog (detik), diisi otomatis saat suara dibuat agar balon kata pas dengan suara. */
   waktu_baris?: number[];
+  /** Adegan cerita: kata yang diwarnai kuning di teks. */
+  sorot?: string[];
+  /** Adegan cerita: deskripsi gambar untuk AI pembuat gambar. */
+  prompt_gambar?: string;
+  /** Adegan cerita: URL gambar adegan buatan AI (kosong = belum dibuat). */
+  gambar_url?: string;
 }
 
 export interface BarisDrama {
@@ -202,6 +208,10 @@ export interface VideoKonten {
   maskot?: boolean;
   /** Gaya warna pilihan Raka. */
   gaya?: GayaVideo;
+  /** animasi = video maskot/adegan grafis; cerita = gambar AI + teks per kalimat + musik. */
+  mode?: 'animasi' | 'cerita';
+  /** Video cerita: deskripsi tokoh (untuk konsistensi gambar). */
+  tokoh?: string;
 }
 
 export interface TugasKonten {

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LEBAR_STORY, TINGGI_STORY } from '../../../components/StorySlide';
 import { useToast } from '../../../context/ToastContext';
 import { panggilFungsi } from '../../../lib/fungsi';
+import { buatMusikLatar } from '../../../lib/musikLatar';
 import { narasiAdegan, siapkanSuara, type KlipSuara } from '../../../lib/suaraVideo';
 import type { AdeganVideo, Produk, TugasKonten } from '../../../lib/types';
 import {
@@ -15,6 +16,7 @@ import {
   paletDunia,
   putar,
   siapkanAset,
+  siapkanGambarCerita,
   W,
   type AsetVideo,
 } from '../../../lib/videoPromo';
@@ -39,6 +41,7 @@ const NAMA_ADEGAN: Record<string, string> = {
   kuis: '❓ Kuis',
   nota: '🧾 Nota belanja',
   berita: '📺 Breaking news',
+  cerita: '📖 Cerita',
 };
 
 interface Props {
@@ -61,9 +64,16 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [merekam, setMerekam] = useState(false);
   const [progres, setProgres] = useState(0);
   const [maskot, setMaskot] = useState(true);
-  const [mode3d, setMode3d] = useState(false);
+  const [mode3dPilih, setMode3d] = useState(false);
   const dunia = useRef<Dunia3D | null>(null);
   const video = t.video ?? null;
+  // Video cerita: gambar adegan AI (FreeModel) + subtitle per kalimat + musik latar.
+  const cerita = video?.mode === 'cerita';
+  const mode3d = mode3dPilih && !cerita;
+  const [modeBaru, setModeBaru] = useState<'animasi' | 'cerita'>(video?.mode ?? 'animasi');
+  const [membuatGambar, setMembuatGambar] = useState<string | null>(null);
+  const [pakaiMusik, setPakaiMusik] = useState(cerita);
+  const musikSimpan = useRef<{ kunci: string; buffer: AudioBuffer } | null>(null);
   // Variasi tampilan: gaya warna (otomatis = pilihan Raka) & angka acak untuk tata letak/transisi.
   const [gayaPilih, setGayaPilih] = useState<GayaVideo | ''>('');
   const [acak, setAcak] = useState(() => acakDari(video?.dibuat_pada ?? t.id));
@@ -74,12 +84,17 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   const [membuatSuara, setMembuatSuara] = useState<string | null>(null);
   const ctxAudio = useRef<AudioContext | null>(null);
   const aktifSuara = pakaiSuara && suara ? suara : null;
-  const adeganPakai = aktifSuara?.adegan ?? video?.adegan ?? [];
+  // Salinan adegan bersuara tetap memakai gambar cerita terbaru (gambar bisa dibuat setelah suara).
+  const adeganPakai = aktifSuara ? aktifSuara.adegan.map((a, i) => ({ ...a, gambar_url: video?.adegan[i]?.gambar_url ?? a.gambar_url })) : (video?.adegan ?? []);
   const total = video ? durasiTotal(adeganPakai) : 0;
-  const mp4 = (formatRekaman(!!aktifSuara) ?? '').startsWith('video/mp4');
+  const mp4 = (formatRekaman(!!aktifSuara || pakaiMusik) ?? '').startsWith('video/mp4');
 
-  // Skenario baru → suara lama tidak berlaku lagi.
-  useEffect(() => setSuara(null), [video?.dibuat_pada]);
+  // Skenario baru → suara lama tidak berlaku lagi; musik otomatis aktif untuk video cerita.
+  useEffect(() => {
+    setSuara(null);
+    setPakaiMusik(video?.mode === 'cerita');
+  }, [video?.dibuat_pada, video?.mode]);
+  const gambarKurang = cerita ? (video?.adegan ?? []).filter((a) => a.jenis === 'cerita' && !a.gambar_url).length : 0;
 
   useEffect(
     () => () => {
@@ -107,6 +122,32 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video, suara, pakaiSuara, gaya, acak, maskot, mode3d, memutar, merekam]);
 
+  /** Buat gambar adegan cerita satu per satu (±30 detik/gambar). `hanya` = buat ulang 1 adegan. */
+  async function buatGambar(hanya?: number) {
+    if (!video) return;
+    gantiTampilan(() => undefined);
+    const target =
+      hanya !== undefined
+        ? [hanya]
+        : video.adegan.map((a, i) => (a.jenis === 'cerita' && !a.gambar_url ? i : -1)).filter((i) => i >= 0);
+    if (!target.length) return;
+    onSibuk(true);
+    let berhasil = 0;
+    for (let n = 0; n < target.length; n++) {
+      setMembuatGambar(`Melukis adegan ${target[n] + 1} (${n + 1}/${target.length})...`);
+      const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'gambar_cerita', tugas_id: t.id, ke: target[n] });
+      if (error || !data) {
+        toast(`Gambar adegan ${target[n] + 1}: ${error ?? 'gagal'}`, 'error');
+        break;
+      }
+      berhasil++;
+      onTugasBaru(data.tugas);
+    }
+    onSibuk(false);
+    setMembuatGambar(null);
+    if (berhasil) toast(`${berhasil} gambar adegan siap 🎨`);
+  }
+
   function gantiTampilan(ubah: () => void) {
     kendali.current?.berhenti();
     setMemutar(false);
@@ -116,11 +157,11 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
   async function mintaRaka() {
     setMenyusun(true);
     onSibuk(true);
-    const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'video', tugas_id: t.id, arahan });
+    const { data, error } = await panggilFungsi<{ tugas: TugasKonten }>('kantor-ai', { aksi: 'video', tugas_id: t.id, arahan, mode: modeBaru });
     onSibuk(false);
     setMenyusun(false);
     if (error || !data) return toast(`Raka: ${error ?? 'gagal menyusun video'}`, 'error');
-    toast('Skenario video dari Raka siap 🎬');
+    toast(modeBaru === 'cerita' ? 'Cerita dari Raka siap 📖 Lanjut buat gambar adegannya' : 'Skenario video dari Raka siap 🎬');
     onTugasBaru(data.tugas);
   }
 
@@ -148,17 +189,24 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
     setMembuatSuara(null);
   }
 
-  /** Opsi suara untuk pemutar (null jika tanpa suara). */
+  /** Opsi suara untuk pemutar: narasi + musik latar (null jika tanpa keduanya). */
   async function opsiSuara() {
-    if (!aktifSuara) return null;
+    if (!aktifSuara && !pakaiMusik) return null;
     const ctx = audio();
     await ctx.resume();
-    return { ctx, klip: aktifSuara.klip };
+    const klip = [...(aktifSuara?.klip ?? [])];
+    if (pakaiMusik) {
+      const vol = aktifSuara ? 0.4 : 0.9; // musik dikecilkan bila ada narasi
+      const kunci = `${total.toFixed(1)}|${acak}|${vol}`;
+      if (musikSimpan.current?.kunci !== kunci) musikSimpan.current = { kunci, buffer: await buatMusikLatar(total + 0.4, acak, vol) };
+      klip.unshift({ mulai: 0, buffer: musikSimpan.current.buffer });
+    }
+    return { ctx, klip };
   }
 
   async function aset(): Promise<AsetVideo> {
     const v = video!;
-    const fotoProduk = await siapkanAset(adeganPakai, produkMap);
+    const [fotoProduk, gambarCerita] = await Promise.all([siapkanAset(adeganPakai, produkMap), siapkanGambarCerita(adeganPakai)]);
     const slide: HTMLCanvasElement[] = [];
     if (adeganPakai.some((a) => a.jenis === 'slide')) {
       const { toCanvas } = await import('html-to-image');
@@ -184,7 +232,8 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
       kupon: v.kupon ?? t.desain?.kupon ?? null,
       tanggal: t.tanggal_tayang,
       domain: DOMAIN,
-      maskot,
+      cerita: gambarCerita,
+      maskot: maskot && !cerita,
       gaya,
       acak,
     };
@@ -277,6 +326,25 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                     <span>
                       {a.jenis === 'produk' ? (
                         produkMap.get(a.produk_id)?.nama ?? a.teks
+                      ) : a.jenis === 'cerita' ? (
+                        <span className="flex items-start gap-2">
+                          {a.gambar_url ? (
+                            <img src={a.gambar_url} alt="" className="h-16 w-9 shrink-0 rounded object-cover ring-1 ring-gray-200" />
+                          ) : (
+                            <span className="flex h-16 w-9 shrink-0 items-center justify-center rounded bg-gray-100 text-xs">🎨</span>
+                          )}
+                          <span>
+                            {a.teks}
+                            <button
+                              type="button"
+                              className="ml-2 text-xs text-rose-600 underline disabled:opacity-40"
+                              onClick={() => buatGambar(i)}
+                              disabled={!!membuatGambar || merekam}
+                            >
+                              {a.gambar_url ? 'lukis ulang' : 'lukis'}
+                            </button>
+                          </span>
+                        </span>
                       ) : a.jenis === 'slide' ? (
                         `Slide ${a.slide_ke}`
                       ) : a.jenis === 'drama' || a.jenis === 'chat' || a.jenis === 'kuis' ? (
@@ -290,7 +358,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                       ) : (
                         a.teks
                       )}
-                      {a.jenis !== 'drama' && narasiAdegan(a, produkMap) && (
+                      {a.jenis !== 'drama' && a.jenis !== 'cerita' && narasiAdegan(a, produkMap) && (
                         <span className="block text-xs italic text-gray-500">🔊 “{narasiAdegan(a, produkMap)}”</span>
                       )}
                     </span>
@@ -316,6 +384,22 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                   🎲 Acak tata letak & transisi
                 </button>
               </div>
+              {cerita && (
+                <div className="rounded-xl bg-white/70 p-3 ring-1 ring-rose-100">
+                  <button className="btn-emas" onClick={() => buatGambar()} disabled={!!membuatGambar || merekam || !gambarKurang}>
+                    {membuatGambar ?? (gambarKurang ? `🎨 Buat ${gambarKurang} gambar adegan (AI)` : '✅ Semua gambar adegan siap')}
+                  </button>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Gambar 3D dibuat FreeModel (±30 detik per gambar, ±US$0,002/gambar dari <b>saldo</b> FreeModel — bukan token gratis). Klik
+                    “lukis ulang” di adegan yang kurang pas. Produk di akhir video memakai foto & harga asli.
+                  </p>
+                </div>
+              )}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={pakaiMusik} onChange={(e) => gantiTampilan(() => setPakaiMusik(e.target.checked))} disabled={merekam} />
+                🎵 <b>Musik latar ceria</b> (dibuat otomatis, bebas hak cipta — 🎲 acak = lagu lain)
+              </label>
+              {!cerita && (
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -329,6 +413,8 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                 />
                 🧕 Tampilkan maskot <b>Kak Star</b> (melambai, menunjuk produk, bersorak)
               </label>
+              )}
+              {!cerita && (
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -338,6 +424,7 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                 />
                 🎥 <b>Mode 3D</b> — panggung, tokoh & produk 3D dengan kamera bergerak (rekam di laptop agar lancar)
               </label>
+              )}
               <div className="rounded-xl bg-white/70 p-3 ring-1 ring-rose-100">
                 <div className="flex flex-wrap items-center gap-2">
                   <button className="btn-garis" onClick={buatSuara} disabled={!!membuatSuara || merekam}>
@@ -356,8 +443,10 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
                   )}
                 </div>
                 <p className="mt-1 text-xs text-gray-500">
-                  Kak Star membacakan narasi tiap adegan; drama dibacakan 2 suara (Kak Star & Teman). Suara dibuat Gemini TTS, durasi adegan
-                  otomatis menyesuaikan panjang suara.
+                  {cerita
+                    ? 'Cerita dibacakan berirama seperti jingle di atas musik. '
+                    : 'Kak Star membacakan narasi tiap adegan; drama dibacakan 2 suara (Kak Star & Teman). '}
+                  Suara dibuat Gemini TTS, durasi adegan otomatis menyesuaikan panjang suara.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -370,7 +459,9 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
               </div>
               <p className="text-xs text-gray-500">
                 Perekaman berjalan real-time (±{Math.round(total)} detik) — jangan pindah tab selama merekam.
-                {aktifSuara ? ' Video berisi suara narasi; musik latar bisa ditambahkan dari Instagram.' : ' Video tanpa suara; buat suara narasi di atas atau tambahkan musik dari Instagram.'}
+                {aktifSuara || pakaiMusik
+                  ? ` Video berisi ${[aktifSuara && 'suara narasi', pakaiMusik && 'musik latar'].filter(Boolean).join(' + ')}.`
+                  : ' Video tanpa suara; buat suara narasi atau aktifkan musik di atas.'}
                 {!mp4 && ' Browser ini menyimpan dalam format WebM; untuk MP4 pakai Chrome/Edge versi terbaru atau Safari.'}
               </p>
             </>
@@ -381,6 +472,25 @@ export default function PanelVideo({ tugas: t, produkMap, slideEl, onSibuk, onTu
             </p>
           )}
 
+          <div className="flex flex-wrap gap-2 text-sm">
+            <span className="font-semibold">Jenis video:</span>
+            {(
+              [
+                ['animasi', '🎬 Animasi maskot & adegan grafis'],
+                ['cerita', '📖 Cerita AI (gambar 3D + teks per kalimat + musik)'],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                className={`rounded-full px-3 py-1 ring-1 ${modeBaru === m ? 'bg-rose-500 text-white ring-rose-500' : 'bg-white ring-gray-200'}`}
+                onClick={() => setModeBaru(m)}
+                disabled={menyusun || merekam}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-2">
             <input
               className="input flex-1"
