@@ -189,7 +189,8 @@ Aturan yang tidak boleh dilanggar:
 // ---------------------------------------------------------
 const MODEL_ROUTER = 'openrouter/free';
 const KUNCI_AKUN = '__kuota_harian_gratis__'; // penanda kuota gratis akun habis
-const BATAS_WAKTU_MS = 90_000; // berhenti mencoba sebelum batas waktu Edge Function
+const BATAS_WAKTU_MS = 100_000; // tidak memulai model baru setelah ini (Edge Function dibatasi ±150 detik)
+const BATAS_TOTAL_MS = 128_000; // semua percobaan model harus selesai sebelum ini
 const BATAS_PERCOBAAN = 8;
 
 let dbAi: Db; // diisi di awal setiap request
@@ -539,8 +540,77 @@ function buangUlangan(teks: string) {
     .join('\n\n');
 }
 
-/** Coba SATU model (maks. 2 kali jika jawabannya rusak). */
-async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Record<string, unknown>, gambar?: string): Promise<HasilCoba> {
+/**
+ * Baca jawaban streaming (SSE, format OpenAI) → gabungkan isi teksnya.
+ * Batas: tidak ada data sama sekali selama `diamMs`, atau melewati `tenggat` (epoch ms).
+ * Dipakai untuk FreeModel: jawaban panjang bisa lebih dari 45 detik, dan kalau koneksi
+ * diputus di tengah jalan token tetap ditagih tapi hasilnya hilang.
+ */
+async function bacaStream(res: Response, tenggat: number, diamMs: number, batal: AbortController) {
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let sisa = '';
+  let teks = '';
+  let model = '';
+  let error: { message?: string; code?: string } | null = null;
+  let selesai = false;
+  while (!selesai) {
+    const tunggu = Math.min(diamMs, tenggat - Date.now());
+    if (tunggu <= 0) {
+      batal.abort();
+      return { teks, model, error, habisWaktu: true };
+    }
+    let jeda: number | undefined;
+    const hasil = await Promise.race([
+      reader.read(),
+      new Promise<'waktu'>((r) => (jeda = setTimeout(() => r('waktu'), tunggu))),
+    ]).catch(() => 'waktu' as const);
+    clearTimeout(jeda);
+    if (hasil === 'waktu') {
+      batal.abort();
+      return { teks, model, error, habisWaktu: true };
+    }
+    if (hasil.done) break;
+    sisa += dec.decode(hasil.value, { stream: true });
+    const baris = sisa.split('\n');
+    sisa = baris.pop() ?? '';
+    for (const b of baris) {
+      const l = b.trim();
+      if (!l.startsWith('data:')) continue;
+      const d = l.slice(5).trim();
+      if (d === '[DONE]') {
+        selesai = true;
+        break;
+      }
+      try {
+        const j = JSON.parse(d);
+        if (j.error) error = j.error;
+        if (j.model) model = String(j.model);
+        const c = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content;
+        if (typeof c === 'string') teks += c;
+      } catch {
+        /* potongan bukan JSON — abaikan */
+      }
+    }
+  }
+  try {
+    await reader.cancel();
+  } catch {
+    /* sudah tertutup */
+  }
+  return { teks, model, error, habisWaktu: false };
+}
+
+/** Coba SATU model (maks. 2 kali jika jawabannya rusak). `tenggat` = batas akhir (epoch ms). */
+async function cobaModel(
+  k: Kandidat,
+  sistem: string,
+  isi: string,
+  schema: Record<string, unknown>,
+  gambar?: string,
+  tenggat = Date.now() + 45_000,
+): Promise<HasilCoba> {
+  const stream = k.penyedia === 'freemodel';
   const model = k.model;
   const apiKey = kunciPenyedia(k.penyedia);
   const namaPenyedia = PENYEDIA[k.penyedia].label;
@@ -549,6 +619,10 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
   let percobaanJawaban = 0;
   while (percobaanJawaban < 2) {
     let res: Response;
+    const batal = new AbortController();
+    const sisaMs = tenggat - Date.now();
+    if (sisaMs < 5_000) return { ok: false, pesan: 'waktu habis sebelum model dicoba', istirahatMenit: 0 };
+    const jamTunggu = setTimeout(() => batal.abort(), sisaMs);
     try {
       res = await fetch(`${PENYEDIA[k.penyedia].url}/chat/completions`, {
         method: 'POST',
@@ -562,13 +636,29 @@ async function cobaModel(k: Kandidat, sistem: string, isi: string, schema: Recor
               : { role: 'user', content: isi },
           ],
           ...(pakaiFormat ? { response_format: { type: 'json_schema', json_schema: { name: 'hasil', strict: true, schema } } } : {}),
+          ...(stream ? { stream: true } : {}),
         }),
-        signal: AbortSignal.timeout(45_000),
+        signal: batal.signal,
       });
     } catch {
-      return { ok: false, pesan: 'tidak merespons (timeout)', istirahatMenit: 15 };
+      clearTimeout(jamTunggu);
+      return { ok: false, pesan: `tidak merespons (timeout ${Math.round(sisaMs / 1000)} dtk)`, istirahatMenit: 15 };
     }
-    const data = await res.json().catch(() => ({}));
+
+    let data: any;
+    const jenis = res.headers.get('content-type') ?? '';
+    if (res.ok && stream && jenis.includes('text/event-stream')) {
+      // Jawaban dikirim sedikit demi sedikit: selama masih mengalir, terus ditunggu sampai tenggat.
+      const s = await bacaStream(res, tenggat, 40_000, batal);
+      clearTimeout(jamTunggu);
+      if (s.error) data = { error: s.error };
+      else if (s.habisWaktu)
+        return { ok: false, pesan: `jawaban belum selesai saat waktu habis (${s.teks.length} karakter diterima)`, istirahatMenit: 10 };
+      else data = { model: s.model, choices: [{ message: { content: s.teks } }] };
+    } else {
+      data = await res.json().catch(() => ({}));
+      clearTimeout(jamTunggu);
+    }
 
     if (!res.ok) {
       const errAsli = Array.isArray(data) ? data[0]?.error : data?.error; // Gemini kadang membalas array
@@ -661,7 +751,10 @@ async function tanyaAi<T>(
     if (k.penyedia === 'openrouter' && !k.berbayar && kuotaHabis) continue;
     dicoba++;
 
-    const r = await cobaModel(k, sistem, isi, schema, gambar);
+    // FreeModel (streaming) boleh memakai sisa waktu penuh; penyedia lain maks. 45 detik.
+    const akhir = mulai + BATAS_TOTAL_MS;
+    const tenggat = k.penyedia === 'freemodel' ? akhir : Math.min(akhir, Date.now() + 45_000);
+    const r = await cobaModel(k, sistem, isi, schema, gambar, tenggat);
     if (r.ok) {
       await catatModel(k.id, true);
       modelTerakhir = r.dipakai;
