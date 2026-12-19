@@ -11,7 +11,7 @@ select v.kategori, v.nama, v.deskripsi, v.harga_aed, v.berat_kg, v.stok, v.label
 from (values
   ('Coklat', 'Katrina Dubai Chocolate Dark (5 x 45 g)',
    'Coklat Dubai "made in Dubai" isi pistachio kunafa renyah, lapisan dark chocolate. Isi 5 batang @45 g dalam kotak hadiah — pas untuk dibagi-bagi sebagai oleh-oleh.',
-   10.00, 0.30, 99, 'BARU', '/produk/katrina-dubai-chocolate-dark.webp'),
+   10.00, 0.30, 99, 'REKOMENDASI', '/produk/katrina-dubai-chocolate-dark.webp'),
   ('Coklat', 'Katrina Dubai Chocolate Milk (5 x 45 g)',
    'Coklat Dubai "made in Dubai" isi pistachio kunafa renyah, lapisan milk chocolate yang lembut. Isi 5 batang @45 g dalam kotak hadiah — pas untuk dibagi-bagi sebagai oleh-oleh.',
    10.00, 0.30, 99, 'BARU', '/produk/katrina-dubai-chocolate-milk.webp'),
@@ -21,5 +21,8 @@ from (values
 ) as v(kategori, nama, deskripsi, harga_aed, berat_kg, stok, label, gambar_url)
 where not exists (select 1 from public.produk p where p.nama = v.nama);
 
+-- Varian dark = rekomendasi pemilik (juga berlaku bila file ini sudah pernah dijalankan)
+update public.produk set label = 'REKOMENDASI' where nama = 'Katrina Dubai Chocolate Dark (5 x 45 g)';
+
 -- Cek hasil
-select id, nama, harga_aed, stok, aktif, gambar_url from public.produk where nama like 'Katrina Dubai Chocolate%' order by nama;
+select id, nama, harga_aed, label, stok, aktif, gambar_url from public.produk where nama like 'Katrina Dubai Chocolate%' order by nama;
