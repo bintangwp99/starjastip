@@ -554,11 +554,15 @@ async function bacaStream(res: Response, tenggat: number, diamMs: number, batal:
   let model = '';
   let error: { message?: string; code?: string } | null = null;
   let selesai = false;
+  // "Diam" dihitung dari terakhir ada ISI jawaban (teks/penalaran), bukan sekadar data:
+  // penyedia bisa mengirim ping keep-alive terus-menerus padahal model belum menjawab.
+  let terakhirIsi = Date.now();
+  let isiPenalaran = 0;
   while (!selesai) {
-    const tunggu = Math.min(diamMs, tenggat - Date.now());
+    const tunggu = Math.min(diamMs - (Date.now() - terakhirIsi), tenggat - Date.now());
     if (tunggu <= 0) {
       batal.abort();
-      return { teks, model, error, habisWaktu: true };
+      return { teks, model, error, habisWaktu: true, isiPenalaran };
     }
     let jeda: number | undefined;
     const hasil = await Promise.race([
@@ -568,7 +572,7 @@ async function bacaStream(res: Response, tenggat: number, diamMs: number, batal:
     clearTimeout(jeda);
     if (hasil === 'waktu') {
       batal.abort();
-      return { teks, model, error, habisWaktu: true };
+      return { teks, model, error, habisWaktu: true, isiPenalaran };
     }
     if (hasil.done) break;
     sisa += dec.decode(hasil.value, { stream: true });
@@ -586,8 +590,17 @@ async function bacaStream(res: Response, tenggat: number, diamMs: number, batal:
         const j = JSON.parse(d);
         if (j.error) error = j.error;
         if (j.model) model = String(j.model);
-        const c = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content;
-        if (typeof c === 'string') teks += c;
+        const delta = j.choices?.[0]?.delta ?? {};
+        const c = delta.content ?? j.choices?.[0]?.message?.content;
+        if (typeof c === 'string' && c) {
+          teks += c;
+          terakhirIsi = Date.now();
+        }
+        const r = delta.reasoning_content ?? delta.reasoning;
+        if (typeof r === 'string' && r) {
+          isiPenalaran += r.length;
+          terakhirIsi = Date.now();
+        }
       } catch {
         /* potongan bukan JSON — abaikan */
       }
@@ -598,7 +611,7 @@ async function bacaStream(res: Response, tenggat: number, diamMs: number, batal:
   } catch {
     /* sudah tertutup */
   }
-  return { teks, model, error, habisWaktu: false };
+  return { teks, model, error, habisWaktu: false, isiPenalaran };
 }
 
 /** Coba SATU model (maks. 2 kali jika jawabannya rusak). `tenggat` = batas akhir (epoch ms). */
@@ -649,11 +662,17 @@ async function cobaModel(
     const jenis = res.headers.get('content-type') ?? '';
     if (res.ok && stream && jenis.includes('text/event-stream')) {
       // Jawaban dikirim sedikit demi sedikit: selama masih mengalir, terus ditunggu sampai tenggat.
-      const s = await bacaStream(res, tenggat, 40_000, batal);
+      const s = await bacaStream(res, tenggat, 30_000, batal);
       clearTimeout(jamTunggu);
       if (s.error) data = { error: s.error };
       else if (s.habisWaktu)
-        return { ok: false, pesan: `jawaban belum selesai saat waktu habis (${s.teks.length} karakter diterima)`, istirahatMenit: 10 };
+        return {
+          ok: false,
+          pesan: s.teks.length || s.isiPenalaran
+            ? `jawaban belum selesai saat waktu habis (${s.teks.length} karakter jawaban, ${s.isiPenalaran} karakter penalaran)`
+            : 'tersambung tapi model tidak mengirim jawaban sama sekali (30 dtk)',
+          istirahatMenit: 10,
+        };
       else data = { model: s.model, choices: [{ message: { content: s.teks } }] };
     } else {
       data = await res.json().catch(() => ({}));
@@ -751,9 +770,10 @@ async function tanyaAi<T>(
     if (k.penyedia === 'openrouter' && !k.berbayar && kuotaHabis) continue;
     dicoba++;
 
-    // FreeModel (streaming) boleh memakai sisa waktu penuh; penyedia lain maks. 45 detik.
+    // FreeModel (streaming) maks. 75 detik per model, penyedia lain 45 detik —
+    // supaya satu model lambat tidak menghabiskan seluruh waktu & model berikutnya sempat dicoba.
     const akhir = mulai + BATAS_TOTAL_MS;
-    const tenggat = k.penyedia === 'freemodel' ? akhir : Math.min(akhir, Date.now() + 45_000);
+    const tenggat = Math.min(akhir, Date.now() + (k.penyedia === 'freemodel' ? 75_000 : 45_000));
     const r = await cobaModel(k, sistem, isi, schema, gambar, tenggat);
     if (r.ok) {
       await catatModel(k.id, true);
@@ -795,7 +815,9 @@ async function tanyaAi<T>(
     );
   }
   if (dicoba >= BATAS_PERCOBAAN || Date.now() - mulai > BATAS_WAKTU_MS) {
-    throw new Error(`Beberapa model sibuk, sudah pindah ${dicoba}x. Klik Lanjutkan untuk mencoba model berikutnya.`);
+    throw new Error(
+      `Beberapa model sibuk, sudah pindah ${dicoba}x${errTerakhir ? ` (terakhir: ${errTerakhir})` : ''}. Klik Lanjutkan untuk mencoba model berikutnya.`,
+    );
   }
   throw new Error(`Semua model AI sedang istirahat. ${errTerakhir ? `Terakhir: ${errTerakhir}` : 'Coba lagi beberapa menit lagi.'}`);
 }
